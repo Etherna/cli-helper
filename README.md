@@ -6,8 +6,9 @@
 
 **Cli Helper** is a .NET library to build command line applications as a tree of commands. Every command
 is a class, registered with its sub commands in the dependency injection container: the library resolves
-the path of commands the args select, parses the options of every command of the path, verifies their
-requirements, and generates the help and the usage from the commands themselves.
+the path of commands the args select, parses the options of every command of the path and the typed
+arguments of the last one, verifies their requirements, and generates the help and the usage from the
+commands themselves.
 
 Cli Helper is a **library**, not an application. It is the command line layer of the Etherna command line
 tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway-cli).
@@ -20,6 +21,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - [Usage examples](#usage-examples)
   - [Define the commands](#define-the-commands)
   - [Options and requirements](#options-and-requirements)
+  - [Arguments and their requirements](#arguments-and-their-requirements)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
   - [Read root options before building the container](#read-root-options-before-building-the-container)
 - [Supported frameworks](#supported-frameworks)
@@ -46,8 +48,12 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Declarative option requirements** — required options, mutually exclusive and forbidden options,
   numeric bounds, and requirements applied only when another option is present. Every violated
   requirement is reported at once, before any command runs.
-- **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the options
-  (own and of the ancestors) and the option requirements of a command, with no hand-written help text.
+- **Typed arguments** — the args after the options are declared like the options, with names, types and
+  numeric bounds: `CommandArgument<int>` hands over an `int`, an argument can be optional or take all the
+  remaining args, and a missing, unexpected or invalid argument is reported before any command runs.
+- **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
+  arguments, the options (own and of the ancestors) and the requirements of a command, with no
+  hand-written help text.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
   the console by `ConsoleIoService`, so a test can capture what they print.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
@@ -59,7 +65,7 @@ One NuGet package is published:
 
 | Package | Use it for | Depends on |
 | --- | --- | --- |
-| [**Etherna.CliHelper**](https://www.nuget.org/packages/Etherna.CliHelper/) | Command line applications built as a tree of commands, with options, requirements and generated help. | `Microsoft.Extensions.DependencyInjection.Abstractions` |
+| [**Etherna.CliHelper**](https://www.nuget.org/packages/Etherna.CliHelper/) | Command line applications built as a tree of commands, with options, arguments, requirements and generated help. | `Microsoft.Extensions.DependencyInjection.Abstractions` |
 
 ## Installation
 
@@ -77,7 +83,8 @@ The examples build `tool`, a small application with this command tree:
 ```
 tool              -p/--profile string
 ├── clock         alias time
-│   └── now
+│   ├── now
+│   └── later     HOURS int32 (1 to 48)
 └── greet         -n/--name string (required), -s/--shout, --times int32 (1 to 10)
 ```
 
@@ -97,10 +104,11 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 
 // tool: the root command. It runs nothing itself, it dispatches to its sub commands.
-public sealed class ToolCommand : CommandBase<ToolCommandOptions>
+public sealed class ToolCommand : CommandBase
 {
     public override string Description => "A sample command line tool";
     public override bool IsRootCommand => true;
+    public override ToolCommandOptions Options { get; } = new();
 }
 
 public sealed class ToolCommandOptions : CommandOptionsBase
@@ -138,16 +146,20 @@ sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it.
 
 ### Options and requirements
 
-The options of a command are a `CommandOptionsBase`, given to the command as the type argument of
-`CommandBase<TOptions>`. Every `CommandOption` has an optional short name, a long name, a description,
-the action invoked with its args when it is found, and the types of the args it requires, shown in the
-help. The args reach the action as strings: an action throws `ArgumentException` for a value it can't
-convert, which reaches the user like the errors of the library.
+The options of a command are a `CommandOptionsBase`, held by the command overriding `Options` with their
+type: `public override GreetCommandOptions Options { get; } = new();`. That single instance is set from the
+args before the command runs, so a property creating a new one on every read (`=> new()`) would lose
+them: running it throws `InvalidOperationException`. Every `CommandOption` has an optional short name, a
+long name, a description, the action invoked with its args when it is found, and the types of the args it
+requires, shown in the help. The args reach the action as strings: an action throws `ArgumentException`
+for a value it can't convert, which reaches the user like the errors of the library.
 
 The requirements are verified after the options of the whole path are parsed, and before any command
 runs: `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
 `MinValueOptionRequirement`, `MaxValueOptionRequirement`, `RangeOptionRequirement`, and
-`IfPresentThenOptionRequirement`, applying another requirement only when an option is present.
+`IfPresentThenOptionRequirement`, applying another requirement only when an option is present. The
+numeric ones read the arg with the invariant culture and no group separators, whatever the locale of the
+user: `1.5` is one and a half, and `1,5` is not a number.
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;
@@ -180,9 +192,10 @@ public sealed class GreetCommandOptions : CommandOptionsBase
             : throw new ArgumentException($"--times takes a whole number, not '{arg}'");
 }
 
-public sealed class GreetCommand : CommandBase<GreetCommandOptions>
+public sealed class GreetCommand : CommandBase
 {
     public override string Description => "Greet someone";
+    public override GreetCommandOptions Options { get; } = new();
 
     protected override Task ExecuteAsync(string[] commandArgs)
     {
@@ -218,6 +231,77 @@ Option requirements:
 Run 'tool greet -h' or 'tool greet --help' to print help.
 ```
 
+### Arguments and their requirements
+
+The arguments of a command are a `CommandArgumentsBase`, held like the options, by the command overriding
+`Arguments` with their type: `public override LaterCommandArguments Arguments { get; } = new();`. A command
+can have options, arguments, both or neither. The arguments take the args after the options, in the order
+of their definitions. Every `CommandArgument<T>` has a name, a description, and the action invoked with
+its value, converted to `T` with the invariant culture, and numbers without group separators (`1,5` is
+not a valid `double`, rather than 15): `T` is any type implementing `IParsable<T>`, like `string`, `int`,
+`double` or `Guid`. `isOptional` lets an argument be omitted (`[NAME]` in the usage), only after the
+required ones, and `isVariadic` lets the last argument take all the remaining args (`NAME [NAME ...]`),
+invoking its action once per value.
+
+A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are
+verified on every value, before any command runs: `MinValueArgumentRequirement`,
+`MaxValueArgumentRequirement` and `RangeArgumentRequirement`.
+
+```csharp
+using Etherna.CliHelper.Commands.Models;
+using Etherna.CliHelper.Commands.Models.ArgumentRequirements;
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+// tool clock later: the UTC time some hours from now, given as an argument.
+public sealed class LaterCommand(TimeProvider timeProvider) : CommandBase
+{
+    public override LaterCommandArguments Arguments { get; } = new();
+    public override string Description => "Print the UTC time some hours from now";
+
+    protected override Task ExecuteAsync(string[] commandArgs)
+    {
+        IoService.WriteLine($"{timeProvider.GetUtcNow().AddHours(Arguments.Hours):u}");
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class LaterCommandArguments : CommandArgumentsBase
+{
+    public override IEnumerable<CommandArgument> Definitions =>
+    [
+        new CommandArgument<int>("HOURS", "Hours from now", value => Hours = value)
+    ];
+    public int Hours { get; private set; }
+    public override IEnumerable<ArgumentRequirementBase> Requirements =>
+    [
+        new RangeArgumentRequirement("HOURS", 1, 48)
+    ];
+}
+```
+
+The usage line names the arguments, and the help describes them:
+
+```text
+$ tool clock later --help
+tool clock later
+Print the UTC time some hours from now
+
+Usage:  tool clock later [OPTIONS] HOURS
+
+Arguments:
+  HOURS int32    Hours from now
+
+Options of tool:
+  -p, --profile string    Settings profile to use
+
+Argument requirements:
+  HOURS has value in range [1, 48].
+
+Run 'tool clock later -h' or 'tool clock later --help' to print help.
+```
+
 ### Register the command tree and run it
 
 `AddCliHelper` registers the command manager with the io service, and returns the configuration of the
@@ -236,7 +320,8 @@ services.AddSingleton(TimeProvider.System);
 services.AddCliHelper<ConsoleIoService>()
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
-            .AddCommand<NowCommand>())
+            .AddCommand<NowCommand>()
+            .AddCommand<LaterCommand>())
         .AddCommand<GreetCommand>());
 
 await using var serviceProvider = services.BuildServiceProvider();
@@ -255,9 +340,10 @@ catch (ArgumentException e)
 ```
 
 A mistake of the user throws `ArgumentException`, with a message meant for the user: an unknown command
-or option, a duplicated option, missing option args, a violated requirement. The violated requirements,
-all of them, are written through `IIoService.WriteError` before it. A mistake of the application, like
-two commands of a path defining the same option name, throws `InvalidOperationException` instead.
+or option, a duplicated option, missing option args, a missing, unexpected or not convertible argument,
+a violated requirement. The violated requirements, all of them, are written through
+`IIoService.WriteError` before it. A mistake of the application, like two commands of a path defining the
+same option name, throws `InvalidOperationException` instead.
 
 ```text
 $ tool
@@ -280,6 +366,12 @@ $ tool greet -sn Ada
 HELLO ADA!
 $ tool time now -p work
 2026-11-26 17:16:42Z
+$ tool clock later 3
+2026-11-26 20:16:42Z
+$ tool clock later 99
+Invalid arguments:
+  HOURS has value in range [1, 48].
+Errors with command arguments
 $ tool greet --times 0
 Invalid options:
   --name is required.
@@ -322,7 +414,8 @@ services.AddSingleton(TimeProvider.System);
 services.AddCliHelper<ConsoleIoService>()
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
-            .AddCommand<NowCommand>())
+            .AddCommand<NowCommand>()
+            .AddCommand<LaterCommand>())
         .AddCommand<GreetCommand>());
 
 await using var serviceProvider = services.BuildServiceProvider();
@@ -372,7 +465,7 @@ Coding conventions and architecture notes live in [AGENTS.md](https://github.com
 
 ```
 src/
-  CliHelper                    the library: commands, options, requirements, io service
+  CliHelper                    the library: commands, options, arguments, requirements, io service
 test/
   CliHelper.UnitTest           xUnit + Moq unit tests
   CliHelper.AotCompatibility   Native AOT probe, published and run by CI

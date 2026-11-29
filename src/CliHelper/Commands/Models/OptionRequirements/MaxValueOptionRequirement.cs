@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Etherna.CliHelper.Commands.Models.OptionRequirements
@@ -47,7 +48,7 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
             if (!TryFindParsedOption(parsedOptions, optName, out var parsedOption))
                 return [];
 
-            if (!double.TryParse(parsedOption!.ParsedArgs.First(), out var doubleArg))
+            if (!double.TryParse(parsedOption!.ParsedArgs.First(), NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleArg))
                 return [new OptionRequirementError(
                     $"Invalid argument value: {parsedOption.ParsedName} {parsedOption.ParsedArgs.First()}")];
 
@@ -57,6 +58,7 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
         }
 
         // Helpers.
-        private string ComposeSentence(string optName) => $"{optName} has max value {maxValue}.";
+        private string ComposeSentence(string optName) =>
+            string.Create(CultureInfo.InvariantCulture, $"{optName} has max value {maxValue}.");
     }
 }

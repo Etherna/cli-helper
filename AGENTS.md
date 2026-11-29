@@ -1,6 +1,6 @@
 # Cli Helper
 
-Cli Helper is a **.NET library** to build command line applications: a tree of commands registered in the dependency injection container, option parsing POSIX style with declarative requirements, and help generated from the commands themselves. It is a library, not a runnable application, published as the single NuGet package `Etherna.CliHelper` and consumed by the Etherna command line tools (e.g. `etherna-gateway-cli`).
+Cli Helper is a **.NET library** to build command line applications: a tree of commands registered in the dependency injection container, option parsing POSIX style and typed arguments, both with declarative requirements, and help generated from the commands themselves. It is a library, not a runnable application, published as the single NuGet package `Etherna.CliHelper` and consumed by the Etherna command line tools (e.g. `etherna-gateway-cli`).
 
 ## Build, run, test
 
@@ -35,8 +35,9 @@ Solution `CliHelper.sln`, one library project and two test projects. The root na
 - **`src/CliHelper`** (`Etherna.CliHelper`):
   - `ServiceCollectionExtensions.AddCliHelper<TIoService>()` — the entry point. It registers the `IIoService` implementation (transient) and the `ICommandManager` (singleton, holding the io service it was built with), and returns the `ICommandManagerConfiguration` on which the application declares its command tree.
   - `Commands/` — the command tree. `CommandManagerConfiguration` is its root: each `AddCommand<TCommand>(configSubCommands)` adds a `CommandMap` (the command type, its parent, its sub command maps; a map is itself an `ICommandManagerConfiguration`, so sub commands nest through the callback) and registers the command type as transient, built by `ActivatorUtilities` with its constructor dependencies and given the manager through its required `CommandManager` property. `CommandManager` (internal) creates the registered commands from the container and navigates the tree: sub commands, the path from the root, the parent. A command type appears once in the tree.
-  - `Commands/Models/` — `CommandBase` is the base of every command: `Description`, `ExecuteAsync(commandArgs)` and the run of a whole path, `RunAsync(args)`. `CommandBase<TOptions>` adds the `Options` instance of the command. `CommandOptionsBase` declares the options of a command (`Definitions`, a list of `CommandOption`) and their `Requirements`; its `ParseArgs` parses options standalone, which a consumer uses to read the root options before building its container. `OptionsParser` (internal) parses against the options of several owners, the commands of a path. `ParsedOption` is what a requirement validates.
-  - `Commands/Models/OptionRequirements/` — the declarative requirements, each one validating the parsed options and printing its own help line: `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`, `IfPresentThenOptionRequirement`, `MaxValueOptionRequirement`, `MinValueOptionRequirement`, `RangeOptionRequirement`, `RequireOneOfOptionRequirement` (which makes the options required: `OPTIONS` instead of `[OPTIONS]` in the usage line), on `OptionRequirementBase`, reporting `OptionRequirementError`s.
+  - `Commands/Models/` — `CommandBase` is the base of every command: `Description`, `ExecuteAsync(commandArgs)` and the run of a whole path, `RunAsync(args)`. A command holds its options and its arguments by overriding `Options` and `Arguments` with their own types, one instance each (`public override CopyCommandOptions Options { get; } = new();`): `RunAsync` throws `InvalidOperationException` for a property returning a new instance on every read, which would lose the values parsed into it. `CommandOptionsBase` declares the options of a command (`Definitions`, a list of `CommandOption`) and their `Requirements`; its `ParseArgs` parses options standalone, which a consumer uses to read the root options before building its container. `OptionsParser` (internal) parses against the options of several owners, the commands of a path. `ParsedOption` is what a requirement validates. `CommandArgumentsBase` declares the arguments of a command (`Definitions`, a list of `CommandArgument<TValue>`, converting every value through `IParsable<TValue>` with the invariant culture, and refusing group separators in the floating point numbers, `decimal`, `double`, `float` and `Half`, so `1,5` is not read as 15, as the integers already do) and their `Requirements`, and parses them (internal `ParseArgs`); `ParsedArgument` is what an argument requirement validates.
+  - `Commands/Models/OptionRequirements/` — the declarative requirements, each one validating the parsed options and printing its own help line: `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`, `IfPresentThenOptionRequirement`, `MaxValueOptionRequirement`, `MinValueOptionRequirement`, `RangeOptionRequirement`, `RequireOneOfOptionRequirement` (which makes the options required: `OPTIONS` instead of `[OPTIONS]` in the usage line), on `OptionRequirementBase`, reporting `OptionRequirementError`s. The numeric ones parse the option arg with the invariant culture and no group separators (`NumberStyles.Float`), and print their bounds with it.
+  - `Commands/Models/ArgumentRequirements/` — the requirements on the arguments, mirroring the option ones and checking every value of a variadic argument: `MaxValueArgumentRequirement`, `MinValueArgumentRequirement`, `RangeArgumentRequirement`, on `ArgumentRequirementBase`, reporting `ArgumentRequirementError`s. They parse the values as numbers with the invariant culture and no group separators (`NumberStyles.Float`), and print their bounds with it.
   - `Services/` — `IIoService`, the console abstraction every command writes and reads through (`IoService`, inherited from `CommandBase`), and `ConsoleIoService`, its console implementation (errors in dark red).
 - **`test/CliHelper.UnitTest`** — xUnit + Moq unit tests of `CliHelper`, mirroring its folder layout.
 - **`test/CliHelper.AotCompatibility`** — not a test project: the Native AOT probe, published by CI and run as a native binary. Its `Program` runs a small command tree (`RootCommand`, `GreetCommand`, `ToolsCommand`, `EchoCommand`) through the container and checks the output of each run.
@@ -44,10 +45,10 @@ Solution `CliHelper.sln`, one library project and two test projects. The root na
 How a run works, the behavior the tests pin and the consumers rely on:
 
 - **The command name is the type name** without `Command`, lowercased (`ResourceCommand` is `resource`): renaming a command type renames the command. `[CommandAlias("…")]` on the type, repeatable, adds other names selecting the command in the args (lowercase letters, digits and dashes, not starting with a dash); help, usage and errors keep using the name. `AddCommand` verifies the aliases, and that every name and alias selects one command among the sub commands of the same command.
-- **`RunAsync(args)` resolves the whole path before executing anything.** Args are sub command names, then the command args; the options of each command of the path go anywhere after the command defining them and before the command args, short options compose POSIX style (`-ab` is `-a -b`, and an option requiring args ends the group, taking the rest of it as its first arg), and the args an option requires are consumed even when they start with `-`. The first arg that is neither an option nor a sub command begins the command args: what follows, options included, is passed as args. Then the requirements of the whole path are verified, and the path is executed from the root down: the default `ExecuteAsync` dispatches to the sub command, so a command overriding it calls `ExecuteSubCommandAsync` to continue the path, and every command of the path receives the same command args.
+- **`RunAsync(args)` resolves the whole path before executing anything.** Args are sub command names, then the command args; the options of each command of the path go anywhere after the command defining them and before the command args, short options compose POSIX style (`-ab` is `-a -b`, and an option requiring args ends the group, taking the rest of it as its first arg), and the args an option requires are consumed even when they start with `-`. The first arg that is neither an option nor a sub command begins the command args: what follows, options included, is passed as args. Then the requirements of the whole path are verified; when the last command of the path declares arguments, they take the command args (in the order of their definitions, an optional one only after the required ones, a variadic one only last), converted and verified against their requirements; and the path is executed from the root down: the default `ExecuteAsync` dispatches to the sub command, so a command overriding it calls `ExecuteSubCommandAsync` to continue the path, and every command of the path receives the same command args, as strings.
 - **The executed commands are the instances whose options were parsed**, chained through the resolved sub command of each one. `CreateCommand` builds a new instance at every call (help and usage create the commands of the path and the sub commands to read their descriptions and options): never execute a command obtained from a new `CreateCommand` in place of the resolved one, and keep command constructors free of side effects.
-- **Help**: `-h` and `--help` print the help of the command reached so far, unless an option of the path defines that name; a command followed by nothing prints its help when `PrintHelpWithNoArgs` is true (the default). Help and usage are generated from the commands, their options and their requirements: there are no hand-written help strings.
-- **Errors**: a mistake of the user (an unknown command or option, a duplicated option, missing option args) throws `ArgumentException` with a message meant for the user, which the consumer prints; the violated requirements, all of them, are written through `IIoService.WriteError` before the `ArgumentException` (`Errors with command options`). A mistake of the application (an option name redefined by another command of the path, an unregistered command type, an invalid alias or a name or alias shared by two sibling commands) throws `InvalidOperationException`; the alias mistakes are thrown at registration, by `AddCommand`.
+- **Help**: `-h` and `--help` print the help of the command reached so far, unless an option of the path defines that name; a command followed by nothing prints its help when `PrintHelpWithNoArgs` is true (the default). Help and usage are generated from the commands, their arguments, their options and their requirements: there are no hand-written help strings. The usage line names the arguments (`SOURCE [OUTPUT_DIR]`, `NAME [NAME ...]`) unless the command overrides `CommandArgsHelpString`.
+- **Errors**: a mistake of the user (an unknown command or option, a duplicated option, missing option args, a missing, unexpected or not convertible argument) throws `ArgumentException` with a message meant for the user, which the consumer prints; the violated requirements, all of them, are written through `IIoService.WriteError` before the `ArgumentException` (`Errors with command options`, or `Errors with command arguments`, verified after the options). A mistake of the application (an option name redefined by another command of the path, an unregistered command type, an invalid alias or a name or alias shared by two sibling commands, arguments defined with a name twice, a required one after an optional one, or a variadic one before the last) throws `InvalidOperationException`; the alias mistakes are thrown at registration, by `AddCommand`, the argument mistakes when the help or the run of the command reads its arguments. An invalid argument name throws `ArgumentException` from the `CommandArgument` constructor.
 
 Key cross-cutting points:
 
@@ -90,8 +91,9 @@ Bugs and features are tracked in Jira project **CLIH** (https://etherna.atlassia
 - **Constants**: PascalCase (`ErrorForegroundColor`)
 - **Enums**: PascalCase type and members
 - **Namespaces**: `Etherna.CliHelper.<Feature>` mirroring the folder (e.g. `Etherna.CliHelper.Commands.Models.OptionRequirements`)
-- **Commands**: `<Name>Command`, its options class `<Name>CommandOptions`; requirements `<Kind>OptionRequirement`
+- **Commands**: `<Name>Command`, its options class `<Name>CommandOptions`, its arguments class `<Name>CommandArguments`; requirements `<Kind>OptionRequirement` and `<Kind>ArgumentRequirement`
 - **Option names**: short `-x` (one letter or digit), long `--kebab-case`, as `CommandOption` validates
+- **Argument names**: uppercase letters, digits and underscores, starting with a letter (`OUTPUT_DIR`), as `CommandArgument` validates
 
 ## Code Organization
 
@@ -142,7 +144,7 @@ public string Name { get; }
 protected IIoService IoService => ...;
 
 // Internal properties.
-internal virtual CommandOptionsBase? CommandOptions => null;
+internal bool IsParsed => ...;
 
 // Methods.
 public void DoSomething() { ... }
@@ -161,7 +163,7 @@ private void InternalHelper() { ... }
 
 - `internal sealed` for implementations that aren't part of the public API (`CommandManager`, `OptionsParser`)
 - Primary constructors everywhere the constructor is a simple assignment
-- Members only the library itself reads stay `internal` (`CommandOptions`), out of the public surface
+- Members only the library itself reads stay `internal` (`CommandArgumentsBase.ParseArgs`, `CommandArgument.ParseValue`), out of the public surface
 
 ## Async Patterns
 
@@ -185,7 +187,7 @@ private void InternalHelper() { ... }
 - 4-space indentation (2 spaces in `.csproj` files, per `.editorconfig`)
 - Expression-bodied members for single expressions:
   ```csharp
-  public override bool HasOptions => true;
+  public bool HasSubCommands => SubCommandTypes.Any();
   ```
 - LINQ method chains: one operation per line, aligned
 - Blank line between member sections

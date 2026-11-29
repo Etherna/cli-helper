@@ -23,8 +23,9 @@ namespace Etherna.CliHelper.AotCompatibility
     // (see the .csproj and CI): publishing this app fails on any trim/AOT warning.
     // This entry point additionally proves, at runtime, that the AOT-sensitive paths work once compiled
     // ahead-of-time: the container building the io service and every command by reflection over their
-    // constructors (dependencies included), command names derived from the command type names, and command
-    // aliases read from the attributes of the command types.
+    // constructors (dependencies included), command names derived from the command type names, command
+    // aliases read from the attributes of the command types, and command arguments converted to the types of
+    // their definitions.
     internal static class Program
     {
         // Methods.
@@ -37,6 +38,9 @@ namespace Etherna.CliHelper.AotCompatibility
                 await CheckAsync("option-requirements", VerifyOptionRequirementsAsync).ConfigureAwait(false) +
                 await CheckAsync("sub-commands", VerifySubCommandWithDependencyAsync).ConfigureAwait(false) +
                 await CheckAsync("aliases", VerifyAliasAsync).ConfigureAwait(false) +
+                await CheckAsync("arguments", VerifyArgumentsAsync).ConfigureAwait(false) +
+                await CheckAsync("arguments-help", VerifyArgumentsHelpAsync).ConfigureAwait(false) +
+                await CheckAsync("argument-errors", VerifyArgumentErrorsAsync).ConfigureAwait(false) +
                 await CheckAsync("invalid-command", VerifyInvalidCommandAsync).ConfigureAwait(false);
 
             Console.WriteLine(failures == 0 ? "AOT smoke test PASSED" : $"AOT smoke test FAILED ({failures})");
@@ -54,6 +58,45 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
 
             return "dispatched a command by its alias";
+        }
+
+        private static async Task<string> VerifyArgumentErrorsAsync()
+        {
+            var (io, exception) = await RunAsync("tools", "repeat", "0", "hi").ConfigureAwait(false);
+            if (exception is not ArgumentException { Message: "Errors with command arguments" })
+                throw new InvalidOperationException("Invalid arguments were accepted.", exception);
+            Require(io.Error, "TIMES has min value 1.");
+
+            (_, exception) = await RunAsync("tools", "repeat", "two", "hi").ConfigureAwait(false);
+            if (exception is not ArgumentException { Message: "root tools repeat: 'two' is not a valid int32 for TIMES." })
+                throw new InvalidOperationException("An argument not convertible was accepted.", exception);
+
+            return "rejected an argument violating its requirement, and one not convertible";
+        }
+
+        private static async Task<string> VerifyArgumentsAsync()
+        {
+            var (io, exception) = await RunAsync("tools", "repeat", "2", "hi", "there").ConfigureAwait(false);
+            ThrowIfFailed(exception);
+
+            var expected = $"hi there{Environment.NewLine}hi there{Environment.NewLine}";
+            if (io.Output != expected)
+                throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
+
+            return "converted the arguments, and ran the command";
+        }
+
+        private static async Task<string> VerifyArgumentsHelpAsync()
+        {
+            var (io, exception) = await RunAsync("tools", "repeat", "--help").ConfigureAwait(false);
+            ThrowIfFailed(exception);
+
+            Require(io.Output, "Usage:  root tools repeat TIMES WORD [WORD ...]");
+            Require(io.Output, "  TIMES int32    How many times to repeat");
+            Require(io.Output, "  WORD string    Words to repeat");
+            Require(io.Output, "TIMES has min value 1.");
+
+            return "printed arguments help, with types and requirements";
         }
 
         private static async Task<string> VerifyInvalidCommandAsync()
@@ -155,7 +198,8 @@ namespace Etherna.CliHelper.AotCompatibility
         //   root
         //   ├── greet   (options, with requirements)
         //   └── tools
-        //       └── echo   (alias say, constructor dependency resolved by the container)
+        //       ├── echo     (alias say, constructor dependency resolved by the container)
+        //       └── repeat   (arguments only, converted and verified)
         // None of these types is ever instantiated directly: the library creates them by reflection
         // over their constructors, the path that breaks first when trimming removes metadata.
         private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAsync(params string[] args)
@@ -166,7 +210,8 @@ namespace Etherna.CliHelper.AotCompatibility
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<GreetCommand>()
                     .AddCommand<ToolsCommand>(tools => tools
-                        .AddCommand<EchoCommand>()));
+                        .AddCommand<EchoCommand>()
+                        .AddCommand<RepeatCommand>()));
 
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();

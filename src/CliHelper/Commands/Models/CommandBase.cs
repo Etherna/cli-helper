@@ -43,10 +43,32 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public IEnumerable<string> Aliases => GetCommandAliasesFromType(GetType());
         /// <summary>
-        /// The args of the command in its usage help, after the options. "COMMAND" when it has sub commands,
-        /// empty otherwise.
+        /// The arguments of the command, set from the args before it is executed. None by default: a command
+        /// with arguments overrides it with the type of its arguments, holding a single instance, like
+        /// <c>public override CopyCommandArguments Arguments { get; } = new();</c>
         /// </summary>
-        public virtual string CommandArgsHelpString => HasSubCommands ? "COMMAND" : "";
+        public virtual CommandArgumentsBase? Arguments => null;
+        /// <summary>
+        /// The args of the command in its usage help, after the options. "COMMAND" when it has sub commands,
+        /// otherwise its arguments, like <c>SOURCE [OUTPUT_DIR]</c>, or empty when it has none.
+        /// </summary>
+        public virtual string CommandArgsHelpString
+        {
+            get
+            {
+                if (HasSubCommands)
+                    return "COMMAND";
+
+                var arguments = Arguments?.GetVerifiedDefinitions(CommandPathNames) ?? [];
+                return string.Join(' ', arguments.Select(a => (a.IsOptional, a.IsVariadic) switch
+                {
+                    (false, false) => a.Name,
+                    (false, true) => $"{a.Name} [{a.Name} ...]",
+                    (true, false) => $"[{a.Name}]",
+                    (true, true) => $"[{a.Name} ...]"
+                }));
+            }
+        }
         /// <summary>
         /// The manager that created the command, through which it navigates the command tree.
         /// </summary>
@@ -87,12 +109,12 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Whether the command defines options.
         /// </summary>
-        public virtual bool HasOptions => false;
+        public virtual bool HasOptions => Options is not null;
         /// <summary>
         /// Whether the command requires some of its options, with a
         /// <see cref="OptionRequirements.RequireOneOfOptionRequirement"/>.
         /// </summary>
-        public virtual bool HasRequiredOptions => false;
+        public virtual bool HasRequiredOptions => Options is { AreRequired: true };
         /// <summary>
         /// Whether the command has sub commands.
         /// </summary>
@@ -106,6 +128,12 @@ namespace Etherna.CliHelper.Commands.Models
         /// The name of the command: its type name without "Command", lowercased.
         /// </summary>
         public string Name => GetCommandNameFromType(GetType());
+        /// <summary>
+        /// The options of the command, set from the args before it is executed. None by default: a command with
+        /// options overrides it with the type of its options, holding a single instance, like
+        /// <c>public override CopyCommandOptions Options { get; } = new();</c>
+        /// </summary>
+        public virtual CommandOptionsBase? Options => null;
         /// <summary>
         /// Whether the command prints its help when nothing follows it in the args, instead of being executed.
         /// True by default.
@@ -121,21 +149,22 @@ namespace Etherna.CliHelper.Commands.Models
         /// The io service the command reads and writes through.
         /// </summary>
         protected IIoService IoService => CommandManager.IoService;
-        
-        // Internal properties.
-        internal virtual CommandOptionsBase? CommandOptions => null;
 
         // Methods.
         /// <summary>
         /// Run the command. Args hold the sub commands to run, followed by the command args. The options of every
         /// command of the path can be anywhere after the command defining them, and before the command args.
-        /// The options of the whole path are parsed and verified before any command is executed.
+        /// The options of the whole path, and the arguments of its last command, are parsed and verified before
+        /// any command is executed.
         /// </summary>
         /// <param name="args">Input args</param>
-        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or they
-        /// violate an option requirement. The message is meant for the user</exception>
+        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
+        /// missing argument, or they violate an option or argument requirement. The message is meant for the
+        /// user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
-        /// defined by one of its ancestors</exception>
+        /// defined by one of its ancestors, or returns a new instance of its <see cref="Options"/> or
+        /// <see cref="Arguments"/> on every read, or the last command of the path defines an argument name twice,
+        /// a required argument after an optional one, or a variadic argument before the last one</exception>
         public async Task RunAsync(string[] args)
         {
             ArgumentNullException.ThrowIfNull(args);
@@ -183,9 +212,13 @@ namespace Etherna.CliHelper.Commands.Models
                 return;
             }
             
-            // Verify option requirements of the whole path, and execute it.
+            // Verify option requirements of the whole path, parse the arguments of the leaf command, and execute
+            // the path.
+            var commandArgs = args[argsIndex..];
             optionsParser.ValidateRequirements(IoService);
-            await ExecuteAsync(args[argsIndex..]).ConfigureAwait(false);
+            leafCommand.GetHeldInstance(c => c.Arguments, nameof(Arguments))
+                ?.ParseArgs(commandArgs, leafCommand.CommandPathNames, IoService);
+            await ExecuteAsync(commandArgs).ConfigureAwait(false);
         }
         
         // Protected methods.
@@ -198,8 +231,8 @@ namespace Etherna.CliHelper.Commands.Models
         {
             ArgumentNullException.ThrowIfNull(strBuilder);
             
-            if (CommandOptions is not null)
-                AppendOptionDefinitionsHelp(strBuilder, "Options:", CommandOptions);
+            if (Options is not null)
+                AppendOptionDefinitionsHelp(strBuilder, "Options:", Options);
         }
         
         /// <summary>
@@ -251,8 +284,9 @@ namespace Etherna.CliHelper.Commands.Models
         // Helpers.
         private static void AddCommandOptions(OptionsParser optionsParser, CommandBase command)
         {
-            if (command.CommandOptions is not null)
-                optionsParser.AddOptions(command.CommandOptions, command.CommandPathNames);
+            var options = command.GetHeldInstance(c => c.Options, nameof(Options));
+            if (options is not null)
+                optionsParser.AddOptions(options, command.CommandPathNames);
         }
         
         private static void AppendOptionDefinitionsHelp(
@@ -291,6 +325,18 @@ namespace Etherna.CliHelper.Commands.Models
 
         internal static string[] GetCommandAliasesFromType(Type commandType) =>
             [.. commandType.GetCustomAttributes<CommandAliasAttribute>(false).Select(a => a.Alias)];
+
+        // The options and the arguments are set from the args, and then read by the command: a property returning a
+        // new instance on every read would lose them.
+        private TInstance? GetHeldInstance<TInstance>(Func<CommandBase, TInstance?> getInstance, string propertyName)
+            where TInstance : class
+        {
+            var instance = getInstance(this);
+            if (!ReferenceEquals(instance, getInstance(this)))
+                throw new InvalidOperationException(
+                    $"{propertyName} of command '{CommandPathNames}' must return the same instance on every read, like {{ get; }} = new()");
+            return instance;
+        }
 
         [SuppressMessage("Performance", "CA1851:Possible multiple enumerations of \'IEnumerable\' collection")]
         private void PrintHelp()
@@ -331,20 +377,52 @@ namespace Etherna.CliHelper.Commands.Models
                 }
                 strBuilder.AppendLine();
             }
-        
+
+            // Add arguments.
+            var arguments = Arguments?.GetVerifiedDefinitions(CommandPathNames) ?? [];
+            if (arguments.Length != 0)
+            {
+                var argumentLabels = arguments
+                    .Select(a => $"{a.Name} {a.ValueType.Name.ToLower(CultureInfo.InvariantCulture)}")
+                    .ToArray();
+
+                strBuilder.AppendLine("Arguments:");
+                var descriptionShift = argumentLabels.Max(l => l.Length) + 4;
+                for (var i = 0; i < arguments.Length; i++)
+                {
+                    strBuilder.Append("  ");
+                    strBuilder.Append(argumentLabels[i]);
+                    strBuilder.Append(' ', descriptionShift - argumentLabels[i].Length);
+                    strBuilder.AppendLine(arguments[i].Description);
+                }
+                strBuilder.AppendLine();
+            }
+
             // Add options, own first, then inherited from the nearest ancestor.
             AppendOptionsHelp(strBuilder);
             var ancestorCommands = CommandPathTypes.Reverse().Skip(1).Select(CommandManager.CreateCommand).ToArray();
             foreach (var ancestorCommand in ancestorCommands)
-                if (ancestorCommand.CommandOptions is not null)
+                if (ancestorCommand.Options is { } ancestorOptions)
                     AppendOptionDefinitionsHelp(
                         strBuilder,
                         $"Options of {ancestorCommand.CommandPathNames}:",
-                        ancestorCommand.CommandOptions);
-            
+                        ancestorOptions);
+
+            // Add argument requirements.
+            string[] argumentRequirementHelpLines = Arguments is { } commandArguments ?
+                [.. commandArguments.Requirements.Select(r => r.PrintHelpLine(commandArguments))] :
+                [];
+            if (argumentRequirementHelpLines.Length != 0)
+            {
+                strBuilder.AppendLine("Argument requirements:");
+                foreach (var requirementHelpLine in argumentRequirementHelpLines)
+                    strBuilder.AppendLine("  " + requirementHelpLine);
+                strBuilder.AppendLine();
+            }
+
             // Add option requirements.
             var requirementHelpLines = ancestorCommands.Prepend(this)
-                .Select(c => c.CommandOptions)
+                .Select(c => c.Options)
                 .OfType<CommandOptionsBase>()
                 .SelectMany(options => options.Requirements.Select(r => r.PrintHelpLine(options)))
                 .ToArray();
@@ -366,26 +444,5 @@ namespace Etherna.CliHelper.Commands.Models
             var helpOutput = strBuilder.ToString();
             IoService.Write(helpOutput);
         }
-    }
-    
-    /// <summary>
-    /// Base class of the commands with options.
-    /// </summary>
-    /// <typeparam name="TOptions">The options of the command</typeparam>
-    public abstract class CommandBase<TOptions> : CommandBase
-        where TOptions : CommandOptionsBase, new()
-    {
-        // Properties.
-        /// <inheritdoc />
-        public override bool HasOptions => true;
-        /// <inheritdoc />
-        public override bool HasRequiredOptions => Options.AreRequired;
-        /// <summary>
-        /// The options of the command, set from the args before it is executed.
-        /// </summary>
-        public TOptions Options { get; } = new();
-        
-        // Internal properties.
-        internal override CommandOptionsBase CommandOptions => Options;
     }
 }
