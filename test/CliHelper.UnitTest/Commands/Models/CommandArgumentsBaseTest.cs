@@ -34,6 +34,7 @@ namespace Etherna.CliHelper.Commands.Models
         //   ├── scale     REPLICAS int32 (min 1), [WEIGHT double ...] (range 0 to 1)
         //   ├── raw       VALUE string (min 0, max 20, range 0 to 20), a number only to its requirements
         //   ├── numbers   D decimal, F single, H half
+        //   ├── paint     COLOR color, an enum
         //   ├── twice     NAME, NAME, defined twice
         //   ├── late      [NAME], ID, required after an optional argument
         //   ├── greedy    WORDS..., NAME, variadic before the last argument
@@ -54,8 +55,11 @@ namespace Etherna.CliHelper.Commands.Models
             public void WriteLine(string? value = null) => output.AppendLine(value);
         }
 
+        public enum Color { Red, Green, Blue }
+
         private sealed class ExecutionRecorder
         {
+            public Color? Color { get; set; }
             public string[]? CommandArgs { get; set; }
             public int? Copies { get; set; }
             public string? OutputDir { get; set; }
@@ -152,6 +156,28 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
+        private sealed class PaintCommand(ExecutionRecorder recorder) : CommandBase
+        {
+            public override PaintCommandArguments Arguments { get; } = new();
+            public override string Description => "Paint with a color";
+
+            protected override Task ExecuteAsync(string[] commandArgs)
+            {
+                recorder.Color = Arguments.Color;
+                return Task.CompletedTask;
+            }
+        }
+
+        private sealed class PaintCommandArguments : CommandArgumentsBase
+        {
+            public Color Color { get; private set; }
+
+            public override IEnumerable<CommandArgument> Definitions =>
+            [
+                new CommandEnumArgument<Color>("COLOR", "Color to paint with", v => Color = v)
+            ];
+        }
+
         private sealed class PutCommand(ExecutionRecorder recorder) : CommandBase
         {
             public override PutCommandArguments Arguments { get; } = new();
@@ -193,7 +219,7 @@ namespace Etherna.CliHelper.Commands.Models
 
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-p", "--pin", "Pin the copies", _ => Pin = true)
+                new("-p", "--pin", "Pin the copies", () => Pin = true)
             ];
         }
 
@@ -398,6 +424,20 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
+        [InlineData("green", Color.Green)]
+        [InlineData("BLUE", Color.Blue)]  //any case
+        [InlineData("0", Color.Red)]      //the number of a value
+        public async Task RunAsyncConvertsEnumArgumentsByNameOrNumber(string arg, Color expectedColor)
+        {
+            // Action.
+            var result = await RunAsync("paint", arg);
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.Equal(expectedColor, result.Recorder.Color);
+        }
+
+        [Theory]
         [InlineData(new[] { "get", ResourceId }, null)]
         [InlineData(new[] { "get", ResourceId, "out" }, "out")]
         public async Task RunAsyncLeavesOmittedOptionalArgumentsUnset(string[] args, string? expectedOutputDir)
@@ -462,6 +502,8 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "numbers", "1,5", "1", "1" }, "root numbers: '1,5' is not a valid decimal for D.")]
         [InlineData(new[] { "numbers", "1", "1,5", "1" }, "root numbers: '1,5' is not a valid single for F.")]
         [InlineData(new[] { "numbers", "1", "1", "1,5" }, "root numbers: '1,5' is not a valid half for H.")]
+        [InlineData(new[] { "paint", "7" }, "root paint: '7' is not a valid color for COLOR.")]          //a number the enum doesn't define
+        [InlineData(new[] { "paint", "purple" }, "root paint: 'purple' is not a valid color for COLOR.")]
         public async Task RunAsyncRejectsInvalidArgumentsBeforeExecutingTheCommand(string[] args, string expectedMessage)
         {
             // Action.
@@ -531,6 +573,7 @@ namespace Etherna.CliHelper.Commands.Models
                     .AddCommand<ScaleCommand>()
                     .AddCommand<RawCommand>()
                     .AddCommand<NumbersCommand>()
+                    .AddCommand<PaintCommand>()
                     .AddCommand<TwiceCommand>()
                     .AddCommand<LateCommand>()
                     .AddCommand<GreedyCommand>()

@@ -188,7 +188,7 @@ namespace Etherna.CliHelper.Commands.Models
                         return;
                     }
                     
-                    argsIndex = optionsParser.ParseOption(args, argsIndex);
+                    argsIndex = optionsParser.ParseOption(args, argsIndex, leafCommand.CommandPathNames);
                     continue;
                 }
                 
@@ -258,7 +258,7 @@ namespace Etherna.CliHelper.Commands.Models
 
             if (resolvedSubCommand is null)
                 throw new ArgumentException(commandArgs.Length == 0 ?
-                    "A command name is required" :
+                    $"{CommandPathNames}: COMMAND is required." :
                     $"{CommandPathNames}: '{commandArgs[0]}' is not a valid command.");
 
             await resolvedSubCommand.ExecuteAsync(commandArgs).ConfigureAwait(false);

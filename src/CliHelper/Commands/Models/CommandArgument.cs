@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -21,7 +20,8 @@ namespace Etherna.CliHelper.Commands.Models
     /// <summary>
     /// The definition of an argument of a command: its name, the type of its values, and how many values it
     /// takes. The arguments follow the commands path and its options in the args, in the order they are defined.
-    /// An argument is defined as a <see cref="CommandArgument{TValue}"/>.
+    /// An argument is defined as a <see cref="CommandArgument{TValue}"/>, or a
+    /// <see cref="CommandEnumArgument{TEnum}"/> with values of an enum type.
     /// </summary>
     public abstract class CommandArgument
     {
@@ -69,6 +69,13 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public Type ValueType { get; }
 
+        // Protected helpers.
+        /// <summary>
+        /// The error for a value of the argument that can't be converted, a mistake of the user.
+        /// </summary>
+        private protected ArgumentException NotConvertible(string value, string commandPathNames) =>
+            new($"{commandPathNames}: '{value}' is not a valid {ValueType.Name.ToLowerInvariant()} for {Name}.");
+
         // Helpers.
         /// <summary>
         /// Convert a value of the argument found in the args, and pass it on.
@@ -101,31 +108,13 @@ namespace Etherna.CliHelper.Commands.Models
         : CommandArgument(name, description, typeof(TValue), isOptional, isVariadic)
         where TValue : IParsable<TValue>
     {
-        // Fields.
-        // The floating point numbers convert the group separator of the invariant culture by default: "1,5" would
-        // become 15. The integers refuse it already.
-        private static readonly bool isFloatingPoint =
-            typeof(TValue) == typeof(decimal) ||
-            typeof(TValue) == typeof(double) ||
-            typeof(TValue) == typeof(float) ||
-            typeof(TValue) == typeof(Half);
-
-        // Properties.
-        /// <summary>
-        /// Invoked with each value of the argument found in the args, converted.
-        /// </summary>
-        public Action<TValue> OnFound { get; } = onFound;
-
         // Helpers.
         internal override void ParseValue(string value, string commandPathNames)
         {
-            var groupSeparator = CultureInfo.InvariantCulture.NumberFormat.NumberGroupSeparator;
-            if ((isFloatingPoint && value.Contains(groupSeparator, StringComparison.Ordinal)) ||
-                !TValue.TryParse(value, CultureInfo.InvariantCulture, out var parsedValue))
-                throw new ArgumentException(
-                    $"{commandPathNames}: '{value}' is not a valid {ValueType.Name.ToLowerInvariant()} for {Name}.");
+            if (!ValueConverter.TryConvert<TValue>(value, out var parsedValue))
+                throw NotConvertible(value, commandPathNames);
 
-            OnFound(parsedValue);
+            onFound(parsedValue);
         }
     }
 }

@@ -26,13 +26,14 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionsBaseTest
     {
         // Internal classes.
+        // Strings, numbers only to their requirements.
         private sealed class NumberOptions : CommandOptionsBase
         {
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new(null, "--min", "Min", _ => { }, [typeof(double)]),
-                new(null, "--max", "Max", _ => { }, [typeof(double)]),
-                new(null, "--ranged", "Ranged", _ => { }, [typeof(double)])
+                new CommandOption<string>(null, "--min", "Min", _ => { }),
+                new CommandOption<string>(null, "--max", "Max", _ => { }),
+                new CommandOption<string>(null, "--ranged", "Ranged", _ => { })
             ];
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -47,8 +48,8 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-a", "--alpha", "Alpha flag", _ => { }),
-                new("-c", "--count", "Count", _ => { }, [typeof(int)])
+                new("-a", "--alpha", "Alpha flag", () => { }),
+                new CommandOption<int>("-c", "--count", "Count", _ => { })
             ];
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -58,23 +59,50 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
+        public enum Severity { Low = 1, Medium = 2, High = 4 }
+
         private sealed class TestOptions : CommandOptionsBase
         {
             public bool Alpha { get; private set; }
             public bool Beta { get; private set; }
             public bool Gamma { get; private set; }
             public string? Name { get; private set; }
-            public string[]? Range { get; private set; }
+            public int[]? Range { get; private set; }
 
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-a", "--alpha", "Alpha flag", _ => Alpha = true),
-                new("-b", "--beta", "Beta flag", _ => Beta = true),
-                new("-g", "--gamma", "Gamma flag", _ => Gamma = true),
-                new("-n", "--name", "Name", args => Name = args[0], [typeof(string)]),
-                new("-r", "--range", "Range", args => Range = args, [typeof(int), typeof(int)])
+                new("-a", "--alpha", "Alpha flag", () => Alpha = true),
+                new("-b", "--beta", "Beta flag", () => Beta = true),
+                new("-g", "--gamma", "Gamma flag", () => Gamma = true),
+                new CommandOption<string>("-n", "--name", "Name", value => Name = value),
+                new CommandOption<int, int>("-r", "--range", "Range", (from, to) => Range = [from, to])
             ];
         }
+
+        // One option per count of args, each of different types.
+        private sealed class TypedOptions : CommandOptionsBase
+        {
+            public (int, int, int, int)? Four { get; private set; }
+            public (int, string, double, Guid, TimeSpan)? Five { get; private set; }
+            public Severity? Level { get; private set; }
+            public int? One { get; private set; }
+            public (int, string, Guid)? Three { get; private set; }
+            public (string, double)? Two { get; private set; }
+
+            public override IEnumerable<CommandOption> Definitions =>
+            [
+                new CommandOption<int>("-1", "--one", "One arg", a => One = a),
+                new CommandOption<string, double>("-2", "--two", "Two args", (a, b) => Two = (a, b)),
+                new CommandOption<int, string, Guid>("-3", "--three", "Three args", (a, b, c) => Three = (a, b, c)),
+                new CommandOption<int, int, int, int>("-4", "--four", "Four args", (a, b, c, d) => Four = (a, b, c, d)),
+                new CommandOption<int, string, double, Guid, TimeSpan>(
+                    "-5", "--five", "Five args", (a, b, c, d, e) => Five = (a, b, c, d, e)),
+                new CommandEnumOption<Severity>("-l", "--level", "Level", a => Level = a)
+            ];
+        }
+
+        // Consts.
+        private const string SomeGuid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
 
         // Fields.
         private readonly IIoService ioService = Mock.Of<IIoService>();
@@ -92,6 +120,49 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(6, parsedArgs);
+        }
+
+        [Fact]
+        public void ParseArgsConvertsOptionArgsToTheirTypes()
+        {
+            // Setup.
+            var options = new TypedOptions();
+            string[] args =
+            [
+                "--one", "1",
+                "--two", "a", "0.5",
+                "--three", "3", "b", SomeGuid,
+                "--four", "1", "2", "3", "4",
+                "--five", "5", "c", "2.5", SomeGuid, "01:30:00",
+                "commandArg"
+            ];
+
+            // Action.
+            var parsedArgs = WithItalianCulture(() => options.ParseArgs(args, ioService));
+
+            // Assert.
+            Assert.Equal(20, parsedArgs);
+            Assert.Equal(1, options.One);
+            Assert.Equal(("a", 0.5), options.Two);
+            Assert.Equal((3, "b", Guid.Parse(SomeGuid)), options.Three);
+            Assert.Equal((1, 2, 3, 4), options.Four);
+            Assert.Equal((5, "c", 2.5, Guid.Parse(SomeGuid), TimeSpan.FromMinutes(90)), options.Five);
+        }
+
+        [Theory]
+        [InlineData("high", Severity.High)]
+        [InlineData("MEDIUM", Severity.Medium)] //any case
+        [InlineData("1", Severity.Low)]         //the number of a value
+        public void ParseArgsConvertsEnumOptionArgsByNameOrNumber(string arg, Severity expectedLevel)
+        {
+            // Setup.
+            var options = new TypedOptions();
+
+            // Action.
+            options.ParseArgs(["--level", arg], ioService);
+
+            // Assert.
+            Assert.Equal(expectedLevel, options.Level);
         }
 
         [Fact]
@@ -139,15 +210,34 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "-an" }, "-n requires 1 args: string")]
-        [InlineData(new[] { "-r1" }, "-r requires 2 args: int32 int32")]
-        [InlineData(new[] { "-ax" }, "-x is not a valid option")]
-        [InlineData(new[] { "-aa" }, "-a option is duplicate")]
-        [InlineData(new[] { "--alpha", "-ba" }, "-a option is duplicate")]
+        [InlineData(new[] { "-an" }, "-n requires 1 args: string.")]
+        [InlineData(new[] { "-r1" }, "-r requires 2 args: int32 int32.")]
+        [InlineData(new[] { "-ax" }, "'-x' is not a valid option.")]
+        [InlineData(new[] { "-aa" }, "option -a is duplicate.")]
+        [InlineData(new[] { "--alpha", "-ba" }, "option -a is duplicate.")]
         public void ParseArgsRejectsInvalidComposedShortOptions(string[] args, string expectedMessage)
         {
             // Setup.
             var options = new TestOptions();
+
+            // Action and assert.
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioService));
+            Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Theory]
+        [InlineData(new[] { "--one", "x" }, "'x' is not a valid int32 for --one.")]
+        [InlineData(new[] { "-1x" }, "'x' is not a valid int32 for -1.")]                     //attached arg
+        [InlineData(new[] { "--two", "a", "1,5" }, "'1,5' is not a valid double for --two.")]  //no group separators: not 15
+        [InlineData(new[] { "--five", "5", "c", "2.5", "not-a-guid", "01:30:00" }, "'not-a-guid' is not a valid guid for --five.")]
+        [InlineData(new[] { "--five", "5" }, "--five requires 5 args: int32 string double guid timespan.")]
+        [InlineData(new[] { "--level", "3" }, "'3' is not a valid severity for --level.")]                     //a number the enum doesn't define
+        [InlineData(new[] { "--level", "Low, Medium" }, "'Low, Medium' is not a valid severity for --level.")] //a combination of values
+        [InlineData(new[] { "--level", "urgent" }, "'urgent' is not a valid severity for --level.")]
+        public void ParseArgsRejectsOptionArgsMissingOrNotConvertible(string[] args, string expectedMessage)
+        {
+            // Setup.
+            var options = new TypedOptions();
 
             // Action and assert.
             var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioService));
@@ -207,7 +297,7 @@ namespace Etherna.CliHelper.Commands.Models
             // Assert.
             Assert.Equal(2, parsedArgs);
             Assert.True(options.Alpha);
-            Assert.Equal(new[] { "1", "2" }, options.Range);
+            Assert.Equal(new[] { 1, 2 }, options.Range);
         }
 
         [Fact]

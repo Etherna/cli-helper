@@ -24,8 +24,8 @@ namespace Etherna.CliHelper.AotCompatibility
     // This entry point additionally proves, at runtime, that the AOT-sensitive paths work once compiled
     // ahead-of-time: the container building the io service and every command by reflection over their
     // constructors (dependencies included), command names derived from the command type names, command
-    // aliases read from the attributes of the command types, and command arguments converted to the types of
-    // their definitions.
+    // aliases read from the attributes of the command types, and option args and command arguments converted
+    // to the types of their definitions.
     internal static class Program
     {
         // Methods.
@@ -35,6 +35,8 @@ namespace Etherna.CliHelper.AotCompatibility
                 await CheckAsync("help", VerifyRootHelpAsync).ConfigureAwait(false) +
                 await CheckAsync("options", VerifyOptionsAsync).ConfigureAwait(false) +
                 await CheckAsync("options-help", VerifyOptionsHelpAsync).ConfigureAwait(false) +
+                await CheckAsync("option-errors", VerifyOptionErrorsAsync).ConfigureAwait(false) +
+                await CheckAsync("enum-options", VerifyEnumOptionsAsync).ConfigureAwait(false) +
                 await CheckAsync("option-requirements", VerifyOptionRequirementsAsync).ConfigureAwait(false) +
                 await CheckAsync("sub-commands", VerifySubCommandWithDependencyAsync).ConfigureAwait(false) +
                 await CheckAsync("aliases", VerifyAliasAsync).ConfigureAwait(false) +
@@ -99,6 +101,20 @@ namespace Etherna.CliHelper.AotCompatibility
             return "printed arguments help, with types and requirements";
         }
 
+        private static async Task<string> VerifyEnumOptionsAsync()
+        {
+            var (io, exception) = await RunAsync("greet", "--name", "aot", "--style", "loud").ConfigureAwait(false);
+            ThrowIfFailed(exception);
+            if (io.Output != $"HELLO AOT!{Environment.NewLine}")
+                throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
+
+            (_, exception) = await RunAsync("greet", "--name", "aot", "--style", "9").ConfigureAwait(false);
+            if (exception is not ArgumentException { Message: "root greet: '9' is not a valid greetstyle for --style." })
+                throw new InvalidOperationException("An enum option arg not defined was accepted.", exception);
+
+            return "converted an enum option arg by its name, and rejected a number not defined";
+        }
+
         private static async Task<string> VerifyInvalidCommandAsync()
         {
             var (_, exception) = await RunAsync("unknown").ConfigureAwait(false);
@@ -106,6 +122,15 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException("Unknown command was not rejected.", exception);
 
             return "rejected an unknown command";
+        }
+
+        private static async Task<string> VerifyOptionErrorsAsync()
+        {
+            var (_, exception) = await RunAsync("greet", "--name", "aot", "--times", "two").ConfigureAwait(false);
+            if (exception is not ArgumentException { Message: "root greet: 'two' is not a valid int32 for --times." })
+                throw new InvalidOperationException("An option arg not convertible was accepted.", exception);
+
+            return "rejected an option arg not convertible";
         }
 
         private static async Task<string> VerifyOptionRequirementsAsync()

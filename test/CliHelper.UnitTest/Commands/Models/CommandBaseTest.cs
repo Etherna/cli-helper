@@ -17,7 +17,6 @@ using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -89,7 +88,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-n", "--name", "Name", _ => { }, [typeof(string)])
+                new CommandOption<string>("-n", "--name", "Name", _ => { })
             ];
         }
 
@@ -115,8 +114,8 @@ namespace Etherna.CliHelper.Commands.Models
 
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-p", "--pin", "Fund pinning", _ => Pin = true),
-                new("-t", "--traffic", "Fund traffic", _ => Traffic = true)
+                new("-p", "--pin", "Fund pinning", () => Pin = true),
+                new("-t", "--traffic", "Fund traffic", () => Traffic = true)
             ];
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -137,7 +136,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-i", "--index-filename", "Index file name", _ => { }, [typeof(string)])
+                new CommandOption<string>("-i", "--index-filename", "Index file name", _ => { })
             ];
         }
 
@@ -163,8 +162,8 @@ namespace Etherna.CliHelper.Commands.Models
 
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-a", "--all", "List all", _ => All = true),
-                new("-h", "--hidden", "List hidden", _ => Hidden = true)
+                new("-a", "--all", "List all", () => All = true),
+                new("-h", "--hidden", "List hidden", () => Hidden = true)
             ];
         }
 
@@ -200,9 +199,9 @@ namespace Etherna.CliHelper.Commands.Models
 
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-k", "--api-key", "Api key", args => ApiKey = args[0], [typeof(string)]),
-                new("-i", "--ignore-update", "Ignore updates", _ => IgnoreUpdate = true),
-                new(null, "--retries", "Retries", args => Retries = int.Parse(args[0], CultureInfo.InvariantCulture), [typeof(int)])
+                new CommandOption<string>("-k", "--api-key", "Api key", value => ApiKey = value),
+                new("-i", "--ignore-update", "Ignore updates", () => IgnoreUpdate = true),
+                new CommandOption<int>(null, "--retries", "Retries", value => Retries = value)
             ];
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -228,7 +227,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public override IEnumerable<CommandOption> Definitions =>
             [
-                new("-x", "--api-key", "Tag api key", _ => { }, [typeof(string)])
+                new CommandOption<string>("-x", "--api-key", "Tag api key", _ => { })
             ];
         }
 
@@ -365,7 +364,7 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.IsType<ArgumentException>(result.Exception);
-            Assert.Equal("-k is not a valid option", result.Exception.Message);
+            Assert.Equal("root resource fund: '-k' is not a valid option.", result.Exception.Message);
         }
 
         [Fact]
@@ -479,11 +478,12 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "-p", "resource", "fund", "RES_ID" }, "-p is not a valid option")] //before its command
-        [InlineData(new[] { "resource", "fund", "-x", "RES_ID" }, "-x is not a valid option")]
-        [InlineData(new[] { "resource", "fund", "-p", "-k" }, "-k requires 1 args: string")]
-        [InlineData(new[] { "-i", "resource", "fund", "-i", "-p", "RES_ID" }, "-i option is duplicate")]
-        [InlineData(new[] { "-i", "resource", "fund", "--ignore-update", "-p", "RES_ID" }, "--ignore-update option is duplicate")]
+        [InlineData(new[] { "-p", "resource", "fund", "RES_ID" }, "root: '-p' is not a valid option.")] //before its command
+        [InlineData(new[] { "resource", "fund", "-x", "RES_ID" }, "root resource fund: '-x' is not a valid option.")]
+        [InlineData(new[] { "resource", "fund", "-p", "-k" }, "root resource fund: -k requires 1 args: string.")]
+        [InlineData(new[] { "-i", "resource", "fund", "-i", "-p", "RES_ID" }, "root resource fund: option -i is duplicate.")]
+        [InlineData(new[] { "-i", "resource", "fund", "--ignore-update", "-p", "RES_ID" }, "root resource fund: option --ignore-update is duplicate.")]
+        [InlineData(new[] { "--retries", "x", "resource", "fund", "-p", "RES_ID" }, "root: 'x' is not a valid int32 for --retries.")]
         public async Task RunAsyncRejectsInvalidOptionsBeforeExecutingAnyCommand(string[] args, string expectedMessage)
         {
             // Action.
@@ -498,7 +498,7 @@ namespace Etherna.CliHelper.Commands.Models
         // A command with sub commands could handle the args itself, so an invalid sub command is found by
         // the dispatch, after the commands before it have been executed.
         [Theory]
-        [InlineData(new[] { "-k", "KEY" }, "A command name is required")]
+        [InlineData(new[] { "-k", "KEY" }, "root: COMMAND is required.")]
         [InlineData(new[] { "unknown" }, "root: 'unknown' is not a valid command.")]
         [InlineData(new[] { "resource", "unknown" }, "root resource: 'unknown' is not a valid command.")]
         [InlineData(new[] { "r", "unknown" }, "root resource: 'unknown' is not a valid command.")]
