@@ -67,32 +67,37 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Parse the option arg at the index, with the following args it requires
         /// </summary>
+        /// <param name="args">Input args</param>
+        /// <param name="index">The index of the option arg</param>
+        /// <param name="commandPathNames">The commands path resolved from the args, starting the error messages,
+        /// or null when the options are parsed out of a path</param>
         /// <returns>Index of the first arg not consumed</returns>
-        public int ParseOption(string[] args, int index)
+        public int ParseOption(string[] args, int index, string? commandPathNames)
         {
+            var errorPrefix = commandPathNames is null ? "" : commandPathNames + ": ";
             var optArg = args[index++];
             
             // Long option, or single short option.
             if (optArg.Length <= 2 || optArg[1] == '-')
             {
-                var (owner, option) = FindUnparsedOption(optArg);
-                return index + ExecOption(owner, option, optArg, null, args, index);
+                var (owner, option) = FindUnparsedOption(optArg, errorPrefix);
+                return index + ExecOption(owner, option, optArg, null, args, index, errorPrefix);
             }
             
             // Composed short options.
             for (var i = 1; i < optArg.Length; i++)
             {
                 var optName = "-" + optArg[i];
-                var (owner, option) = FindUnparsedOption(optName);
+                var (owner, option) = FindUnparsedOption(optName, errorPrefix);
                 if (!option.RequiredArgTypes.Any())
                 {
-                    ExecOption(owner, option, optName, null, args, index);
+                    ExecOption(owner, option, optName, null, args, index, errorPrefix);
                     continue;
                 }
                 
                 // An option requiring args ends the group.
                 var attachedArg = i + 1 < optArg.Length ? optArg[(i + 1)..] : null;
-                return index + ExecOption(owner, option, optName, attachedArg, args, index);
+                return index + ExecOption(owner, option, optName, attachedArg, args, index, errorPrefix);
             }
             return index;
         }
@@ -128,18 +133,19 @@ namespace Etherna.CliHelper.Commands.Models
             string optName,
             string? attachedArg,
             string[] args,
-            int followingArgsIndex)
+            int followingArgsIndex,
+            string errorPrefix)
         {
             // Check required option args. An attached arg is the first one.
             var requiredArgsCount = option.RequiredArgTypes.Count();
             var followingArgsCount = attachedArg is null ? requiredArgsCount : requiredArgsCount - 1;
             if (args.Length - followingArgsIndex < followingArgsCount)
-                throw new ArgumentException($"{optName} requires {requiredArgsCount} args: {string.Join(" ", option.RequiredArgTypes.Select(t => t.Name.ToLower(CultureInfo.InvariantCulture)))}");
+                throw new ArgumentException($"{errorPrefix}{optName} requires {requiredArgsCount} args: {string.Join(" ", option.RequiredArgTypes.Select(t => t.Name.ToLower(CultureInfo.InvariantCulture)))}.");
             
             // Exec option code.
             var followingArgs = args[followingArgsIndex..(followingArgsIndex + followingArgsCount)];
             string[] optArgs = attachedArg is null ? followingArgs : [attachedArg, .. followingArgs];
-            option.OnFound(optArgs);
+            option.Invoke(optArgs, new OptionArgConverter(optName, errorPrefix));
             
             // Save on parsed options.
             owner.ParsedOptions.Add(new(option, optName, optArgs));
@@ -147,7 +153,7 @@ namespace Etherna.CliHelper.Commands.Models
             return followingArgsCount;
         }
 
-        private (OptionsOwner Owner, CommandOption Option) FindUnparsedOption(string optName)
+        private (OptionsOwner Owner, CommandOption Option) FindUnparsedOption(string optName, string errorPrefix)
         {
             foreach (var owner in owners)
             {
@@ -158,12 +164,12 @@ namespace Etherna.CliHelper.Commands.Models
                 
                 // Verify duplicate options.
                 if (owner.ParsedOptions.Any(p => HasName(p.Option, optName)))
-                    throw new ArgumentException(optName + " option is duplicate");
+                    throw new ArgumentException($"{errorPrefix}option {optName} is duplicate.");
 
                 return (owner, option);
             }
             
-            throw new ArgumentException(optName + " is not a valid option");
+            throw new ArgumentException($"{errorPrefix}'{optName}' is not a valid option.");
         }
 
         private static IEnumerable<string> GetOptionNames(CommandOption option) =>

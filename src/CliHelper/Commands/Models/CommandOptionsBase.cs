@@ -59,7 +59,8 @@ namespace Etherna.CliHelper.Commands.Models
         /// <param name="ioService">Where to report the violated requirements</param>
         /// <returns>Found option args counter</returns>
         /// <exception cref="ArgumentException">The args are not valid options, or they violate a requirement.
-        /// The message is meant for the user</exception>
+        /// The message is meant for the user, and names no commands path: these options are parsed out of
+        /// one</exception>
         public int ParseArgs(
             string[] args,
             IIoService ioService)
@@ -73,7 +74,7 @@ namespace Etherna.CliHelper.Commands.Models
             // Parse options.
             var parsedArgsCount = 0;
             while (parsedArgsCount < args.Length && args[parsedArgsCount].StartsWith('-'))
-                parsedArgsCount = optionsParser.ParseOption(args, parsedArgsCount);
+                parsedArgsCount = optionsParser.ParseOption(args, parsedArgsCount, null);
             
             // Verify option requirements.
             optionsParser.ValidateRequirements(ioService);

@@ -115,7 +115,7 @@ public sealed class ToolCommandOptions : CommandOptionsBase
 {
     public override IEnumerable<CommandOption> Definitions =>
     [
-        new("-p", "--profile", "Settings profile to use", args => Profile = args[0], [typeof(string)])
+        new CommandOption<string>("-p", "--profile", "Settings profile to use", value => Profile = value)
     ];
     public string Profile { get; private set; } = "default";
 }
@@ -149,10 +149,20 @@ sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it.
 The options of a command are a `CommandOptionsBase`, held by the command overriding `Options` with their
 type: `public override GreetCommandOptions Options { get; } = new();`. That single instance is set from the
 args before the command runs, so a property creating a new one on every read (`=> new()`) would lose
-them: running it throws `InvalidOperationException`. Every `CommandOption` has an optional short name, a
-long name, a description, the action invoked with its args when it is found, and the types of the args it
-requires, shown in the help. The args reach the action as strings: an action throws `ArgumentException`
-for a value it can't convert, which reaches the user like the errors of the library.
+them: running it throws `InvalidOperationException`. Every option has an optional short name, a long
+name, a description, and the action invoked when it is found:
+
+- a `CommandOption` is a flag, requiring no args;
+- a `CommandOption<T>` requires an arg, and passes it to its action converted to `T`, shown in the help.
+  Up to five args, `CommandOption<T1, T2>` and so on, are passed to the action in their order. `T` is any
+  type implementing `IParsable<T>`, converted like the arguments below, with the invariant culture;
+- a `CommandEnumOption<TEnum>` requires an arg of an enum type: one of its names, in any case, or the
+  number of one of its values. A number the enum doesn't define is not valid.
+
+An arg that can't be converted throws `ArgumentException`, like
+`tool greet: 'two' is not a valid int32 for --times.`. An action needing its own conversion takes a
+`string`, and throws `ArgumentException` itself for a value it can't convert: it reaches the user like the
+errors of the library.
 
 The requirements are verified after the options of the whole path are parsed, and before any command
 runs: `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
@@ -164,18 +174,16 @@ user: `1.5` is one and a half, and `1,5` is not a number.
 ```csharp
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
-using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading.Tasks;
 
 public sealed class GreetCommandOptions : CommandOptionsBase
 {
     public override IEnumerable<CommandOption> Definitions =>
     [
-        new("-n", "--name", "Who to greet", args => Name = args[0], [typeof(string)]),
-        new("-s", "--shout", "Greet in uppercase", _ => Shout = true),
-        new(null, "--times", "How many times to greet", args => Times = ParseCount(args[0]), [typeof(int)])
+        new CommandOption<string>("-n", "--name", "Who to greet", value => Name = value),
+        new("-s", "--shout", "Greet in uppercase", () => Shout = true),
+        new CommandOption<int>(null, "--times", "How many times to greet", value => Times = value)
     ];
     public string? Name { get; private set; }
     public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -185,11 +193,6 @@ public sealed class GreetCommandOptions : CommandOptionsBase
     ];
     public bool Shout { get; private set; }
     public int Times { get; private set; } = 1;
-
-    private static int ParseCount(string arg) =>
-        int.TryParse(arg, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
-            ? count
-            : throw new ArgumentException($"--times takes a whole number, not '{arg}'");
 }
 
 public sealed class GreetCommand : CommandBase
@@ -239,9 +242,10 @@ can have options, arguments, both or neither. The arguments take the args after 
 of their definitions. Every `CommandArgument<T>` has a name, a description, and the action invoked with
 its value, converted to `T` with the invariant culture, and numbers without group separators (`1,5` is
 not a valid `double`, rather than 15): `T` is any type implementing `IParsable<T>`, like `string`, `int`,
-`double` or `Guid`. `isOptional` lets an argument be omitted (`[NAME]` in the usage), only after the
-required ones, and `isVariadic` lets the last argument take all the remaining args (`NAME [NAME ...]`),
-invoking its action once per value.
+`double` or `Guid`. A `CommandEnumArgument<TEnum>` takes values of an enum type, by name or number like
+`CommandEnumOption<TEnum>`. `isOptional` lets an argument be omitted (`[NAME]` in the usage), only after
+the required ones, and `isVariadic` lets the last argument take all the remaining args
+(`NAME [NAME ...]`), invoking its action once per value.
 
 A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are
 verified on every value, before any command runs: `MinValueArgumentRequirement`,
@@ -340,9 +344,10 @@ catch (ArgumentException e)
 ```
 
 A mistake of the user throws `ArgumentException`, with a message meant for the user: an unknown command
-or option, a duplicated option, missing option args, a missing, unexpected or not convertible argument,
-a violated requirement. The violated requirements, all of them, are written through
-`IIoService.WriteError` before it. A mistake of the application, like two commands of a path defining the
+or option, a duplicated option, missing or not convertible option args, a missing, unexpected or not
+convertible argument, a violated requirement. The message starts with the path of the commands read from
+the args, like `tool clock: 'tomorrow' is not a valid command.`. The violated requirements, all of them,
+are written through `IIoService.WriteError` before it. A mistake of the application, like two commands of a path defining the
 same option name, throws `InvalidOperationException` instead.
 
 ```text
@@ -377,6 +382,8 @@ Invalid options:
   --name is required.
   --times has value in range [1, 10].
 Errors with command options
+$ tool greet -n Ada --times two
+tool greet: 'two' is not a valid int32 for --times.
 $ tool clock tomorrow
 tool clock: 'tomorrow' is not a valid command.
 ```

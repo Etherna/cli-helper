@@ -15,7 +15,6 @@
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace Etherna.CliHelper.AotCompatibility
 {
@@ -24,8 +23,9 @@ namespace Etherna.CliHelper.AotCompatibility
         // Properties.
         public override IEnumerable<CommandOption> Definitions =>
         [
-            new("-n", "--name", "Name to greet", args => Name = args[0], [typeof(string)]),
-            new(null, "--times", "How many times to greet", args => Times = int.Parse(args[0], CultureInfo.InvariantCulture), [typeof(int)])
+            new CommandOption<string>("-n", "--name", "Name to greet", value => Name = value),
+            new CommandEnumOption<GreetStyle>(null, "--style", "How to greet", value => Style = value),
+            new CommandOption<int>(null, "--times", "How many times to greet", value => Times = value)
         ];
         public string? Name { get; private set; }
         public override IEnumerable<OptionRequirementBase> Requirements =>
@@ -33,6 +33,7 @@ namespace Etherna.CliHelper.AotCompatibility
             new RequireOneOfOptionRequirement("--name"),
             new MinValueOptionRequirement("--times", 1)
         ];
+        public GreetStyle Style { get; private set; }
         public int Times { get; private set; } = 1;
     }
 }

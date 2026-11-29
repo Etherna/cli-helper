@@ -1,0 +1,41 @@
+// Copyright 2024-present Etherna SA
+// This file is part of Cli Helper.
+//
+// Cli Helper is free software: you can redistribute it and/or modify it under the terms of the
+// GNU Lesser General Public License as published by the Free Software Foundation,
+// either version 3 of the License, or (at your option) any later version.
+//
+// Cli Helper is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+// without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+// See the GNU Lesser General Public License for more details.
+//
+// You should have received a copy of the GNU Lesser General Public License along with Cli Helper.
+// If not, see <https://www.gnu.org/licenses/>.
+
+using System;
+
+namespace Etherna.CliHelper.Commands.Models
+{
+    /// <summary>
+    /// The definition of an option of a command requiring an arg of an enum type: one of its names, in any
+    /// case, or the number of one of its values. A number the enum doesn't define, or a combination of flags, is
+    /// a mistake of the user.
+    /// </summary>
+    /// <typeparam name="TEnum">The enum type of the arg</typeparam>
+    /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
+    /// <param name="longName">The long name, like <c>--name</c></param>
+    /// <param name="description">The description of the option, in the help</param>
+    /// <param name="onFound">Invoked with the arg converted, when the option is found in the args</param>
+    public sealed class CommandEnumOption<TEnum>(
+        string? shortName,
+        string longName,
+        string description,
+        Action<TEnum> onFound)
+        : CommandOption(
+            shortName,
+            longName,
+            description,
+            [typeof(TEnum)],
+            (args, converter) => onFound(converter.ConvertEnum<TEnum>(args[0])))
+        where TEnum : struct, Enum;
+}
