@@ -157,7 +157,9 @@ for a value it can't convert, which reaches the user like the errors of the libr
 The requirements are verified after the options of the whole path are parsed, and before any command
 runs: `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
 `MinValueOptionRequirement`, `MaxValueOptionRequirement`, `RangeOptionRequirement`, and
-`IfPresentThenOptionRequirement`, applying another requirement only when an option is present.
+`IfPresentThenOptionRequirement`, applying another requirement only when an option is present. The
+numeric ones read the arg with the invariant culture and no group separators, whatever the locale of the
+user: `1.5` is one and a half, and `1,5` is not a number.
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;

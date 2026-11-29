@@ -17,6 +17,8 @@ using Etherna.CliHelper.Services;
 using Moq;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using Xunit;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -24,6 +26,23 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionsBaseTest
     {
         // Internal classes.
+        private sealed class NumberOptions : CommandOptionsBase
+        {
+            public override IEnumerable<CommandOption> Definitions =>
+            [
+                new(null, "--min", "Min", _ => { }, [typeof(double)]),
+                new(null, "--max", "Max", _ => { }, [typeof(double)]),
+                new(null, "--ranged", "Ranged", _ => { }, [typeof(double)])
+            ];
+
+            public override IEnumerable<OptionRequirementBase> Requirements =>
+            [
+                new MinValueOptionRequirement("--min", 0.5),
+                new MaxValueOptionRequirement("--max", 2.5),
+                new RangeOptionRequirement("--ranged", 0.5, 2.5)
+            ];
+        }
+
         private sealed class RequiringOptions : CommandOptionsBase
         {
             public override IEnumerable<CommandOption> Definitions =>
@@ -61,6 +80,20 @@ namespace Etherna.CliHelper.Commands.Models
         private readonly IIoService ioService = Mock.Of<IIoService>();
 
         // Tests.
+        [Fact]
+        public void ParseArgsAcceptsNumbersWithTheInvariantCulture()
+        {
+            // Setup.
+            var options = new NumberOptions();
+
+            // Action.
+            var parsedArgs = WithItalianCulture(() =>
+                options.ParseArgs(["--min", "1.5", "--max", "1.5", "--ranged", "1.5"], ioService));
+
+            // Assert.
+            Assert.Equal(6, parsedArgs);
+        }
+
         [Fact]
         public void ParseArgsKeepsParsingSingleOptions()
         {
@@ -137,6 +170,31 @@ namespace Etherna.CliHelper.Commands.Models
                 "  -c has min value 1." + Environment.NewLine), Times.Once);
         }
 
+        [Theory]
+        [InlineData(new[] { "--min", "0.25", "--max", "3.5", "--ranged", "3.5" }, new[] {
+            "--min has min value 0.5.",
+            "--max has max value 2.5.",
+            "--ranged has value in range [0.5, 2.5]." })]       //decimal point, also in the bounds
+        [InlineData(new[] { "--min", "1,5", "--max", "1,5", "--ranged", "1,5" }, new[] {
+            "Invalid argument value: --min 1,5",
+            "Invalid argument value: --max 1,5",
+            "Invalid argument value: --ranged 1,5" })]          //no group separators: neither 15 nor 1.5
+        public void ParseArgsReportsNumbersViolatingRequirementsWithTheInvariantCulture(
+            string[] args, string[] expectedErrors)
+        {
+            // Setup.
+            var expectedError = "Invalid options:" + Environment.NewLine +
+                string.Concat(expectedErrors.Select(error => "  " + error + Environment.NewLine));
+            var ioServiceMock = new Mock<IIoService>();
+            var options = new NumberOptions();
+
+            // Action and assert.
+            var exception = WithItalianCulture(() =>
+                Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object)));
+            Assert.Equal("Errors with command options", exception.Message);
+            ioServiceMock.Verify(io => io.WriteError(expectedError), Times.Once);
+        }
+
         [Fact]
         public void ParseArgsTakesAttachedArgAsFirstOfRequiredArgs()
         {
@@ -165,6 +223,38 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Equal(2, parsedArgs);
             Assert.Equal("-b", options.Name);
             Assert.False(options.Beta);
+        }
+
+        [Fact]
+        public void RequirementsPrintTheirBoundsWithTheInvariantCulture()
+        {
+            // Setup.
+            var options = new NumberOptions();
+
+            // Action.
+            var helpLines = WithItalianCulture(() =>
+                options.Requirements.Select(requirement => requirement.PrintHelpLine(options)).ToArray());
+
+            // Assert.
+            Assert.Equal(
+                ["--min has min value 0.5.", "--max has max value 2.5.", "--ranged has value in range [0.5, 2.5]."],
+                helpLines);
+        }
+
+        // Helpers.
+        // Runs with the current culture of an Italian user: decimal comma, dot grouping.
+        private static T WithItalianCulture<T>(Func<T> func)
+        {
+            var currentCulture = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("it-IT");
+            try
+            {
+                return func();
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = currentCulture;
+            }
         }
     }
 }
