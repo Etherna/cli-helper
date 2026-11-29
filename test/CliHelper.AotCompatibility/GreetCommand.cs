@@ -17,10 +17,11 @@ using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
 {
-    internal sealed class GreetCommand : CommandBase<GreetCommandOptions>
+    internal sealed class GreetCommand : CommandBase
     {
         // Properties.
         public override string Description => "Greet someone";
+        public override GreetCommandOptions Options { get; } = new();
 
         // Protected methods.
         protected override Task ExecuteAsync(string[] commandArgs)

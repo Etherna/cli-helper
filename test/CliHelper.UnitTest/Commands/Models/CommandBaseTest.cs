@@ -33,6 +33,7 @@ namespace Etherna.CliHelper.Commands.Models
         //   │   ├── fund    -p/--pin, -t/--traffic (one required), RESOURCE_ID
         //   │   └── list    alias ls, -a/--all, -h/--hidden
         //   ├── echo        runs with no args
+        //   ├── fresh       -n/--name string, options returning a new instance on every read
         //   ├── index       -i/--index-filename string, conflicting with the root short name
         //   └── tag         -x/--api-key, conflicting with the root long name
         private sealed class CapturingIoService : IIoService
@@ -78,10 +79,25 @@ namespace Etherna.CliHelper.Commands.Models
             public bool RootIgnoreUpdate { get; set; }
         }
 
-        private sealed class FundCommand(ExecutionRecorder recorder) : CommandBase<FundCommandOptions>
+        private sealed class FreshCommand : CommandBase
+        {
+            public override string Description => "Return new options on every read";
+            public override FreshCommandOptions Options => new();
+        }
+
+        private sealed class FreshCommandOptions : CommandOptionsBase
+        {
+            public override IEnumerable<CommandOption> Definitions =>
+            [
+                new("-n", "--name", "Name", _ => { }, [typeof(string)])
+            ];
+        }
+
+        private sealed class FundCommand(ExecutionRecorder recorder) : CommandBase
         {
             public override string CommandArgsHelpString => "RESOURCE_ID";
             public override string Description => "Fund a resource";
+            public override FundCommandOptions Options { get; } = new();
 
             protected override Task ExecuteAsync(string[] commandArgs)
             {
@@ -109,9 +125,10 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
-        private sealed class IndexCommand : CommandBase<IndexCommandOptions>
+        private sealed class IndexCommand : CommandBase
         {
             public override string Description => "Index things";
+            public override IndexCommandOptions Options { get; } = new();
 
             protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
         }
@@ -125,9 +142,10 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [CommandAlias("ls")]
-        private sealed class ListCommand(ExecutionRecorder recorder) : CommandBase<ListCommandOptions>
+        private sealed class ListCommand(ExecutionRecorder recorder) : CommandBase
         {
             public override string Description => "List resources";
+            public override ListCommandOptions Options { get; } = new();
 
             protected override Task ExecuteAsync(string[] commandArgs)
             {
@@ -157,10 +175,11 @@ namespace Etherna.CliHelper.Commands.Models
             public override string Description => "Manage resources";
         }
 
-        private sealed class RootCommand(ExecutionRecorder recorder) : CommandBase<RootCommandOptions>
+        private sealed class RootCommand(ExecutionRecorder recorder) : CommandBase
         {
             public override string Description => "Root command";
             public override bool IsRootCommand => true;
+            public override RootCommandOptions Options { get; } = new();
 
             // Reads its options before dispatching, like a root checking for updates.
             protected override async Task ExecuteAsync(string[] commandArgs)
@@ -197,9 +216,10 @@ namespace Etherna.CliHelper.Commands.Models
             CapturingIoService Io,
             Exception? Exception);
 
-        private sealed class TagCommand : CommandBase<TagCommandOptions>
+        private sealed class TagCommand : CommandBase
         {
             public override string Description => "Tag things";
+            public override TagCommandOptions Options { get; } = new();
 
             protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
         }
@@ -267,6 +287,7 @@ namespace Etherna.CliHelper.Commands.Models
             "Commands:",
             "  resource    Manage resources",
             "  echo        Echo args",
+            "  fresh       Return new options on every read",
             "  index       Index things",
             "  tag         Tag things",
             "",
@@ -491,6 +512,20 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Equal(expectedMessage, result.Exception.Message);
         }
 
+        [Fact]
+        public async Task RunAsyncRejectsOptionsReturningANewInstanceOnEveryRead()
+        {
+            // Action.
+            var result = await RunAsync("fresh", "-n", "name");
+
+            // Assert.
+            Assert.IsType<InvalidOperationException>(result.Exception);
+            Assert.Equal(
+                "Options of command 'root fresh' must return the same instance on every read, like { get; } = new()",
+                result.Exception.Message);
+            Assert.False(result.Recorder.RootExecuted);
+        }
+
         [Theory]
         [InlineData("res", "ls")]
         [InlineData("r", "list")]
@@ -551,6 +586,7 @@ namespace Etherna.CliHelper.Commands.Models
                         .AddCommand<FundCommand>()
                         .AddCommand<ListCommand>())
                     .AddCommand<EchoCommand>()
+                    .AddCommand<FreshCommand>()
                     .AddCommand<IndexCommand>()
                     .AddCommand<TagCommand>());
 
