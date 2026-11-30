@@ -24,8 +24,9 @@ namespace Etherna.CliHelper.AotCompatibility
     // This entry point additionally proves, at runtime, that the AOT-sensitive paths work once compiled
     // ahead-of-time: the container building the io service and every command by reflection over their
     // constructors (dependencies included), command names derived from the command type names, command
-    // aliases read from the attributes of the command types, and option args and command arguments converted
-    // to the types of their definitions.
+    // aliases read from the attributes of the command types, the definitions of the options and of the
+    // arguments read from the public properties of their classes, in the order of their declarations, and
+    // option args and command arguments converted to the types of their definitions, or by the application.
     internal static class Program
     {
         // Methods.
@@ -36,6 +37,7 @@ namespace Etherna.CliHelper.AotCompatibility
                 await CheckAsync("options", VerifyOptionsAsync).ConfigureAwait(false) +
                 await CheckAsync("options-help", VerifyOptionsHelpAsync).ConfigureAwait(false) +
                 await CheckAsync("option-errors", VerifyOptionErrorsAsync).ConfigureAwait(false) +
+                await CheckAsync("converted-options", VerifyConvertedOptionsAsync).ConfigureAwait(false) +
                 await CheckAsync("enum-options", VerifyEnumOptionsAsync).ConfigureAwait(false) +
                 await CheckAsync("option-requirements", VerifyOptionRequirementsAsync).ConfigureAwait(false) +
                 await CheckAsync("sub-commands", VerifySubCommandWithDependencyAsync).ConfigureAwait(false) +
@@ -99,6 +101,20 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(io.Output, "TIMES has min value 1.");
 
             return "printed arguments help, with types and requirements";
+        }
+
+        private static async Task<string> VerifyConvertedOptionsAsync()
+        {
+            var (io, exception) = await RunAsync("greet", "--name", "aot", "--mark", "?").ConfigureAwait(false);
+            ThrowIfFailed(exception);
+            if (io.Output != $"Hello aot?{Environment.NewLine}")
+                throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
+
+            (_, exception) = await RunAsync("greet", "--name", "aot", "--mark", "x").ConfigureAwait(false);
+            if (exception is not ArgumentException { Message: "'x' is not a punctuation mark." })
+                throw new InvalidOperationException("An option arg the application can't convert was accepted.", exception);
+
+            return "converted an option arg by the application, and rejected one it can't convert";
         }
 
         private static async Task<string> VerifyEnumOptionsAsync()
@@ -165,10 +181,12 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(io.Output, "Usage:  root greet OPTIONS");
             Require(io.Output, "-n, --name string");
             Require(io.Output, "    --times int32");
+            if (io.Output.IndexOf("--times", StringComparison.Ordinal) > io.Output.IndexOf("--style", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Options not in the order of their declarations:{Environment.NewLine}{io.Output}");
             Require(io.Output, "--name is required.");
             Require(io.Output, "--times has min value 1.");
 
-            return "printed options help, with arguments and requirements";
+            return "printed options help, in the order of their declarations, with arguments and requirements";
         }
 
         private static async Task<string> VerifyRootHelpAsync()

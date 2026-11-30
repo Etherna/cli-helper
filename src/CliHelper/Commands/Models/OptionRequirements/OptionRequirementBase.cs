@@ -19,17 +19,18 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
 {
     /// <summary>
     /// Base class of a requirement on the options of a command, verified after the args are parsed, and
-    /// described in the help.
+    /// described in the help. It references the definitions of the options it is about, which must be options
+    /// of the same <see cref="CommandOptionsBase"/>.
     /// </summary>
-    /// <param name="optionsNames">The names of the options the requirement is about, short or long</param>
+    /// <param name="options">The options the requirement is about</param>
     public abstract class OptionRequirementBase(
-        IReadOnlyCollection<string> optionsNames)
+        IReadOnlyCollection<CommandOption> options)
     {
         // Properties.
         /// <summary>
-        /// The names of the options the requirement is about, short or long.
+        /// The options the requirement is about.
         /// </summary>
-        public IReadOnlyCollection<string> OptionsNames { get; protected set; } = optionsNames;
+        public IReadOnlyCollection<CommandOption> Options { get; protected set; } = options;
 
         // Methods.
         /// <summary>
@@ -39,7 +40,7 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
         /// <returns>The help line</returns>
         public abstract string PrintHelpLine(
             CommandOptionsBase commandOptions);
-        
+
         /// <summary>
         /// Verify the requirement on the options found in the args.
         /// </summary>
@@ -49,24 +50,32 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
         public abstract IEnumerable<OptionRequirementError> ValidateOptions(
             CommandOptionsBase commandOptions,
             IEnumerable<ParsedOption> parsedOptions);
-        
+
         // Protected helpers.
         /// <summary>
-        /// Find an option found in the args by its short or long name.
+        /// Find an option in the options found in the args.
         /// </summary>
         /// <param name="parsedOptions">The options found in the args</param>
-        /// <param name="optionName">The short or long name of the option</param>
+        /// <param name="option">The definition of the option</param>
         /// <param name="foundParsedOption">The parsed option, or null when it is not found</param>
         /// <returns>Whether the option is found</returns>
         protected static bool TryFindParsedOption(
             IEnumerable<ParsedOption> parsedOptions,
-            string optionName,
+            CommandOption option,
             out ParsedOption? foundParsedOption)
         {
-            foundParsedOption = parsedOptions.SingleOrDefault(parsOpt =>
-                parsOpt.Option.ShortName == optionName ||
-                parsOpt.Option.LongName == optionName);
+            foundParsedOption = parsedOptions.SingleOrDefault(parsOpt => ReferenceEquals(parsOpt.Option, option));
             return foundParsedOption is not null;
         }
+
+        /// <summary>
+        /// Name an arg of an option: by the name of the option, with the position of the arg when the option
+        /// requires more than one.
+        /// </summary>
+        /// <param name="arg">The arg</param>
+        /// <param name="optionName">The name of the option, short or long</param>
+        /// <returns>The name of the arg</returns>
+        private protected static string NameArg<TArg>(ICommandOptionArg<TArg> arg, string optionName) =>
+            arg.CommandOption.RequiredArgTypes.Count() > 1 ? $"{optionName} arg {arg.Position}" : optionName;
     }
 }

@@ -20,31 +20,28 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
     /// <summary>
     /// Requires at most one of the options.
     /// </summary>
-    /// <param name="optionsNames">The names of the mutually exclusive options, short or long</param>
-    public class ExclusiveOptionRequirement(params string[] optionsNames)
-        : OptionRequirementBase(optionsNames)
+    /// <param name="options">The mutually exclusive options</param>
+    public class ExclusiveOptionRequirement(params CommandOption[] options)
+        : OptionRequirementBase(options)
     {
         // Methods.
         /// <inheritdoc />
         public override string PrintHelpLine(CommandOptionsBase commandOptions) =>
-            ComposeSentence(OptionsNames.Select(n => commandOptions.FindOptionByName(n).LongName));
+            ComposeSentence(Options.Select(o => o.LongName));
 
         /// <inheritdoc />
         public override IEnumerable<OptionRequirementError> ValidateOptions(
             CommandOptionsBase commandOptions,
             IEnumerable<ParsedOption> parsedOptions)
         {
-            if (OptionsNames.Count(optName => TryFindParsedOption(parsedOptions, optName, out _)) >= 2)
-            {
-                var invalidParsedNames = parsedOptions.Where(parsedOpt =>
-                        OptionsNames.Contains(parsedOpt.Option.ShortName) ||
-                        OptionsNames.Contains(parsedOpt.Option.LongName))
-                    .Select(foundOpt => foundOpt.ParsedName);
+            var foundParsedNames = parsedOptions
+                .Where(parsedOpt => Options.Contains(parsedOpt.Option))
+                .Select(parsedOpt => parsedOpt.ParsedName)
+                .ToArray();
 
-                return [new OptionRequirementError(ComposeSentence(invalidParsedNames))];
-            }
-
-            return [];
+            return foundParsedNames.Length >= 2
+                ? [new OptionRequirementError(ComposeSentence(foundParsedNames))]
+                : [];
         }
         
         // Helpers.

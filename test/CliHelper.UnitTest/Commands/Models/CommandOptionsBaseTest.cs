@@ -26,79 +26,132 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionsBaseTest
     {
         // Internal classes.
-        // Strings, numbers only to their requirements.
-        private sealed class NumberOptions : CommandOptionsBase
+        // Two options from a single helper line, so their order is unknown.
+        private sealed class CommonLineOptions : CommandOptionsBase
         {
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<string>(null, "--min", "Min", _ => { }),
-                new CommandOption<string>(null, "--max", "Max", _ => { }),
-                new CommandOption<string>(null, "--ranged", "Ranged", _ => { })
-            ];
+            public CommandOption First { get; } = CreateFlag("--first");
+            public CommandOption Second { get; } = CreateFlag("--second");
+
+            private static CommandOption CreateFlag(string longName) => new(null, longName, "Flag");
+        }
+
+        // An option of another file, like the half of a partial class, so their order is unknown.
+        private sealed class DistantOptions : CommandOptionsBase
+        {
+            public CommandOption Here { get; } = new(null, "--here", "Here");
+            public CommandOption There { get; } = new(null, "--there", "There", declarationFilePath: "Other.cs");
+        }
+
+        // Declared before the class it extends, so its lines come first.
+        private sealed class ExtendedOptions : SharedOptions
+        {
+            public CommandOption Zulu { get; } = new(null, "--zulu", "Zulu");
+            public CommandOption Alpha { get; } = new(null, "--alpha", "Alpha");
+        }
+
+        // A requirement on an option of another instance.
+        private sealed class ForeignOptions : CommandOptionsBase
+        {
+            private static readonly CommandOption otherOption = new(null, "--other", "Other");
+
+            public CommandOption Own { get; } = new(null, "--own", "Own");
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
             [
-                new MinValueOptionRequirement("--min", 0.5),
-                new MaxValueOptionRequirement("--max", 2.5),
-                new RangeOptionRequirement("--ranged", 0.5, 2.5)
+                new RequireOneOfOptionRequirement(Own, otherOption)
+            ];
+        }
+
+        // An option created anew on every read, losing what it is found with.
+        private sealed class FreshOptions : CommandOptionsBase
+        {
+            public CommandOption Flag => new(null, "--flag", "Flag");
+        }
+
+        private sealed class MissingOptions : CommandOptionsBase
+        {
+            public CommandOption? Missing { get; }
+        }
+
+        // One option per value requirement.
+        private sealed class NumberOptions : CommandOptionsBase
+        {
+            public CommandOption<double> Min { get; } = new(null, "--min", "Min");
+            public CommandOption<double> Max { get; } = new(null, "--max", "Max");
+            public CommandOption<double> Ranged { get; } = new(null, "--ranged", "Ranged");
+            public CommandOption<long> Big { get; } = new(null, "--big", "Big");
+            public CommandOption<int, int> Pair { get; } = new(null, "--pair", "Pair");
+
+            public override IEnumerable<OptionRequirementBase> Requirements =>
+            [
+                new MinValueOptionRequirement<double>(Min, 0.5),
+                new MaxValueOptionRequirement<double>(Max, 2.5),
+                new RangeOptionRequirement<double>(Ranged, 0.5, 2.5),
+                new MaxValueOptionRequirement<long>(Big, 9007199254740992), //2^53
+                new MaxValueOptionRequirement<int>(Pair.Arg2, 10)
+            ];
+        }
+
+        // Options related by requirements, like a postage batch either bought or reused.
+        private sealed class RelatedOptions : CommandOptionsBase
+        {
+            public CommandOption<int> Amount { get; } = new("-a", "--amount", "Amount");
+            public CommandOption<int> Ttl { get; } = new("-t", "--ttl", "Days to live");
+            public CommandOption<string> Postage { get; } = new("-p", "--postage", "Existing postage batch");
+            public CommandOption<string> Label { get; } = new("-l", "--label", "Label");
+
+            public override IEnumerable<OptionRequirementBase> Requirements =>
+            [
+                new ExclusiveOptionRequirement(Amount, Ttl),
+                new IfPresentThenOptionRequirement(Postage, new ForbiddenOptionRequirement(Label, Ttl)),
+                new IfPresentThenOptionRequirement(Postage, new MaxValueOptionRequirement<int>(Amount, 30))
             ];
         }
 
         private sealed class RequiringOptions : CommandOptionsBase
         {
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new("-a", "--alpha", "Alpha flag", () => { }),
-                new CommandOption<int>("-c", "--count", "Count", _ => { })
-            ];
+            public CommandOption Alpha { get; } = new("-a", "--alpha", "Alpha flag");
+            public CommandOption<int> Count { get; } = new("-c", "--count", "Count");
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
             [
-                new RequireOneOfOptionRequirement("-a"),
-                new MinValueOptionRequirement("--count", 1)
+                new RequireOneOfOptionRequirement(Alpha),
+                new MinValueOptionRequirement<int>(Count, 1)
             ];
         }
 
         public enum Severity { Low = 1, Medium = 2, High = 4 }
 
-        private sealed class TestOptions : CommandOptionsBase
+        // Extended by a class declared before it.
+        private abstract class SharedOptions : CommandOptionsBase
         {
-            public bool Alpha { get; private set; }
-            public bool Beta { get; private set; }
-            public bool Gamma { get; private set; }
-            public string? Name { get; private set; }
-            public int[]? Range { get; private set; }
-
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new("-a", "--alpha", "Alpha flag", () => Alpha = true),
-                new("-b", "--beta", "Beta flag", () => Beta = true),
-                new("-g", "--gamma", "Gamma flag", () => Gamma = true),
-                new CommandOption<string>("-n", "--name", "Name", value => Name = value),
-                new CommandOption<int, int>("-r", "--range", "Range", (from, to) => Range = [from, to])
-            ];
+            public CommandOption Verbose { get; } = new("-v", "--verbose", "Verbose");
         }
 
-        // One option per count of args, each of different types.
+        private sealed class TestOptions : CommandOptionsBase
+        {
+            public CommandOption Alpha { get; } = new("-a", "--alpha", "Alpha flag");
+            public CommandOption Beta { get; } = new("-b", "--beta", "Beta flag");
+            public CommandOption Gamma { get; } = new("-g", "--gamma", "Gamma flag");
+            public CommandOption<string> Name { get; } = new("-n", "--name", "Name");
+            public CommandOption<int, int> Range { get; } = new("-r", "--range", "Range");
+        }
+
+        // One option per count of args, each of different types, an enum one, and a converted one.
         private sealed class TypedOptions : CommandOptionsBase
         {
-            public (int, int, int, int)? Four { get; private set; }
-            public (int, string, double, Guid, TimeSpan)? Five { get; private set; }
-            public Severity? Level { get; private set; }
-            public int? One { get; private set; }
-            public (int, string, Guid)? Three { get; private set; }
-            public (string, double)? Two { get; private set; }
+            public CommandOption<int> One { get; } = new("-1", "--one", "One arg", defaultValue: 7);
+            public CommandOption<string, double> Two { get; } = new("-2", "--two", "Two args");
+            public CommandOption<int, string, Guid> Three { get; } = new("-3", "--three", "Three args");
+            public CommandOption<int, int, int, int> Four { get; } = new("-4", "--four", "Four args");
+            public CommandOption<int, string, double, Guid, TimeSpan> Five { get; } = new("-5", "--five", "Five args");
+            public CommandEnumOption<Severity> Level { get; } = new("-l", "--level", "Level", defaultValue: Severity.Medium);
+            public CommandConvertedOption<TimeSpan> Ttl { get; } = new("-t", "--ttl", "Days to live", ParseDays);
 
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<int>("-1", "--one", "One arg", a => One = a),
-                new CommandOption<string, double>("-2", "--two", "Two args", (a, b) => Two = (a, b)),
-                new CommandOption<int, string, Guid>("-3", "--three", "Three args", (a, b, c) => Three = (a, b, c)),
-                new CommandOption<int, int, int, int>("-4", "--four", "Four args", (a, b, c, d) => Four = (a, b, c, d)),
-                new CommandOption<int, string, double, Guid, TimeSpan>(
-                    "-5", "--five", "Five args", (a, b, c, d, e) => Five = (a, b, c, d, e)),
-                new CommandEnumOption<Severity>("-l", "--level", "Level", a => Level = a)
-            ];
+            private static TimeSpan ParseDays(string arg) =>
+                int.TryParse(arg, CultureInfo.InvariantCulture, out var days) ?
+                    TimeSpan.FromDays(days) :
+                    throw new ArgumentException($"'{arg}' is not a number of days.");
         }
 
         // Consts.
@@ -109,17 +162,31 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Tests.
         [Fact]
-        public void ParseArgsAcceptsNumbersWithTheInvariantCulture()
+        public void DefinitionsAreInTheOrderOfTheirDeclarations()
+        {
+            // Setup.
+            var options = new ExtendedOptions();
+
+            // Action.
+            var longNames = options.Definitions.Select(o => o.LongName).ToArray();
+
+            // Assert.
+            Assert.Equal(["--verbose", "--zulu", "--alpha"], longNames); //the ones of the base class first
+        }
+
+        [Fact]
+        public void ParseArgsAcceptsArgsSatisfyingRequirements()
         {
             // Setup.
             var options = new NumberOptions();
 
             // Action.
-            var parsedArgs = WithItalianCulture(() =>
-                options.ParseArgs(["--min", "1.5", "--max", "1.5", "--ranged", "1.5"], ioService));
+            var parsedArgs = WithItalianCulture(() => options.ParseArgs(
+                ["--min", "1.5", "--max", "1.5", "--ranged", "1.5", "--pair", "11", "1"], //only the second arg of --pair is bound
+                ioService));
 
             // Assert.
-            Assert.Equal(6, parsedArgs);
+            Assert.Equal(9, parsedArgs);
         }
 
         [Fact]
@@ -134,6 +201,7 @@ namespace Etherna.CliHelper.Commands.Models
                 "--three", "3", "b", SomeGuid,
                 "--four", "1", "2", "3", "4",
                 "--five", "5", "c", "2.5", SomeGuid, "01:30:00",
+                "--ttl", "2",
                 "commandArg"
             ];
 
@@ -141,12 +209,13 @@ namespace Etherna.CliHelper.Commands.Models
             var parsedArgs = WithItalianCulture(() => options.ParseArgs(args, ioService));
 
             // Assert.
-            Assert.Equal(20, parsedArgs);
-            Assert.Equal(1, options.One);
-            Assert.Equal(("a", 0.5), options.Two);
-            Assert.Equal((3, "b", Guid.Parse(SomeGuid)), options.Three);
-            Assert.Equal((1, 2, 3, 4), options.Four);
-            Assert.Equal((5, "c", 2.5, Guid.Parse(SomeGuid), TimeSpan.FromMinutes(90)), options.Five);
+            Assert.Equal(22, parsedArgs);
+            Assert.Equal(1, options.One.Value);
+            Assert.Equal(("a", 0.5), options.Two.Value);
+            Assert.Equal((3, "b", Guid.Parse(SomeGuid)), options.Three.Value);
+            Assert.Equal((1, 2, 3, 4), options.Four.Value);
+            Assert.Equal((5, "c", 2.5, Guid.Parse(SomeGuid), TimeSpan.FromMinutes(90)), options.Five.Value);
+            Assert.Equal(TimeSpan.FromDays(2), options.Ttl.Value);
         }
 
         [Theory]
@@ -162,7 +231,7 @@ namespace Etherna.CliHelper.Commands.Models
             options.ParseArgs(["--level", arg], ioService);
 
             // Assert.
-            Assert.Equal(expectedLevel, options.Level);
+            Assert.Equal(expectedLevel, options.Level.Value);
         }
 
         [Fact]
@@ -176,10 +245,25 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(4, parsedArgs);
-            Assert.True(options.Alpha);
-            Assert.True(options.Beta);
-            Assert.False(options.Gamma);
-            Assert.Equal("value", options.Name);
+            Assert.True(options.Alpha.IsFound);
+            Assert.True(options.Beta.IsFound);
+            Assert.False(options.Gamma.IsFound);
+            Assert.Equal("value", options.Name.Value);
+        }
+
+        [Fact]
+        public void ParseArgsLeavesTheDefaultValuesOfOptionsNotFound()
+        {
+            // Setup.
+            var options = new TypedOptions();
+
+            // Action.
+            options.ParseArgs(["--two", "a", "0.5"], ioService);
+
+            // Assert.
+            Assert.False(options.One.IsFound);
+            Assert.Equal(7, options.One.Value);
+            Assert.Equal(Severity.Medium, options.Level.Value);
         }
 
         [Theory]
@@ -203,10 +287,10 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(expectedParsedArgs, parsedArgs);
-            Assert.Equal(expectedAlpha, options.Alpha);
-            Assert.Equal(expectedBeta, options.Beta);
-            Assert.Equal(expectedGamma, options.Gamma);
-            Assert.Equal(expectedName, options.Name);
+            Assert.Equal(expectedAlpha, options.Alpha.IsFound);
+            Assert.Equal(expectedBeta, options.Beta.IsFound);
+            Assert.Equal(expectedGamma, options.Gamma.IsFound);
+            Assert.Equal(expectedName, options.Name.Value);
         }
 
         [Theory]
@@ -226,6 +310,22 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
+        [InlineData(typeof(CommonLineOptions), "Options --first and --second of command 'CommonLineOptions' are declared on the same line, so their order is unknown")]
+        [InlineData(typeof(DistantOptions), "Options --here and --there of command 'DistantOptions' are declared in different files, so their order is unknown")]
+        [InlineData(typeof(ForeignOptions), "A requirement of command 'ForeignOptions' references option --other, which is not one of its options")]
+        [InlineData(typeof(FreshOptions), "Option --flag of command 'FreshOptions' must return the same instance on every read, like { get; } = new(...)")]
+        [InlineData(typeof(MissingOptions), "Option property Missing of command 'MissingOptions' holds no option")]
+        public void ParseArgsRejectsInvalidOptionDeclarations(Type optionsType, string expectedMessage)
+        {
+            // Setup.
+            var options = (CommandOptionsBase)Activator.CreateInstance(optionsType)!;
+
+            // Action and assert.
+            var exception = Assert.Throws<InvalidOperationException>(() => options.ParseArgs([], ioService));
+            Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Theory]
         [InlineData(new[] { "--one", "x" }, "'x' is not a valid int32 for --one.")]
         [InlineData(new[] { "-1x" }, "'x' is not a valid int32 for -1.")]                     //attached arg
         [InlineData(new[] { "--two", "a", "1,5" }, "'1,5' is not a valid double for --two.")]  //no group separators: not 15
@@ -234,6 +334,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "--level", "3" }, "'3' is not a valid severity for --level.")]                     //a number the enum doesn't define
         [InlineData(new[] { "--level", "Low, Medium" }, "'Low, Medium' is not a valid severity for --level.")] //a combination of values
         [InlineData(new[] { "--level", "urgent" }, "'urgent' is not a valid severity for --level.")]
+        [InlineData(new[] { "--ttl", "soon" }, "'soon' is not a number of days.")]                            //by the conversion of the application
         public void ParseArgsRejectsOptionArgsMissingOrNotConvertible(string[] args, string expectedMessage)
         {
             // Setup.
@@ -242,6 +343,31 @@ namespace Etherna.CliHelper.Commands.Models
             // Action and assert.
             var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioService));
             Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Theory]
+        [InlineData(new[] { "--min", "0.25", "--max", "3.5", "--ranged", "3.5" }, new[] {
+            "--min has min value 0.5.",
+            "--max has max value 2.5.",
+            "--ranged has value in range [0.5, 2.5]." })]       //decimal point, also in the bounds
+        [InlineData(new[] { "--big", "9007199254740993" }, new[] {
+            "--big has max value 9007199254740992." })]         //2^53 + 1, equal to the bound as a double
+        [InlineData(new[] { "--pair", "1", "11" }, new[] {
+            "--pair arg 2 has max value 10." })]
+        public void ParseArgsReportsConvertedArgsViolatingRequirements(
+            string[] args, string[] expectedErrors)
+        {
+            // Setup.
+            var expectedError = "Invalid options:" + Environment.NewLine +
+                string.Concat(expectedErrors.Select(error => "  " + error + Environment.NewLine));
+            var ioServiceMock = new Mock<IIoService>();
+            var options = new NumberOptions();
+
+            // Action and assert.
+            var exception = WithItalianCulture(() =>
+                Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object)));
+            Assert.Equal("Errors with command options", exception.Message);
+            ioServiceMock.Verify(io => io.WriteError(expectedError), Times.Once);
         }
 
         [Fact]
@@ -261,28 +387,34 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "--min", "0.25", "--max", "3.5", "--ranged", "3.5" }, new[] {
-            "--min has min value 0.5.",
-            "--max has max value 2.5.",
-            "--ranged has value in range [0.5, 2.5]." })]       //decimal point, also in the bounds
-        [InlineData(new[] { "--min", "1,5", "--max", "1,5", "--ranged", "1,5" }, new[] {
-            "Invalid argument value: --min 1,5",
-            "Invalid argument value: --max 1,5",
-            "Invalid argument value: --ranged 1,5" })]          //no group separators: neither 15 nor 1.5
-        public void ParseArgsReportsNumbersViolatingRequirementsWithTheInvariantCulture(
-            string[] args, string[] expectedErrors)
+        [InlineData(new[] { "-a", "1", "-t", "2" }, "-a, -t are mutual exclusive.")]
+        [InlineData(new[] { "-p", "batch", "-t", "2" }, "If -p is present then -t is forbidden.")]
+        [InlineData(new[] { "--postage", "batch", "--amount", "31" }, "If --postage is present then --amount has max value 30.")]
+        public void ParseArgsReportsOptionsViolatingTheirRelations(string[] args, string expectedError)
         {
             // Setup.
-            var expectedError = "Invalid options:" + Environment.NewLine +
-                string.Concat(expectedErrors.Select(error => "  " + error + Environment.NewLine));
             var ioServiceMock = new Mock<IIoService>();
-            var options = new NumberOptions();
+            var options = new RelatedOptions();
 
             // Action and assert.
-            var exception = WithItalianCulture(() =>
-                Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object)));
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object));
             Assert.Equal("Errors with command options", exception.Message);
-            ioServiceMock.Verify(io => io.WriteError(expectedError), Times.Once);
+            ioServiceMock.Verify(io => io.WriteError(
+                "Invalid options:" + Environment.NewLine +
+                "  " + expectedError + Environment.NewLine), Times.Once);
+        }
+
+        [Fact]
+        public void ParseArgsSkipsConditionalRequirementsOfOptionsNotFound()
+        {
+            // Setup.
+            var options = new RelatedOptions();
+
+            // Action.
+            var parsedArgs = options.ParseArgs(["--amount", "31", "--label", "name"], ioService);
+
+            // Assert.
+            Assert.Equal(4, parsedArgs);
         }
 
         [Fact]
@@ -296,8 +428,8 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(2, parsedArgs);
-            Assert.True(options.Alpha);
-            Assert.Equal(new[] { 1, 2 }, options.Range);
+            Assert.True(options.Alpha.IsFound);
+            Assert.Equal((1, 2), options.Range.Value);
         }
 
         [Fact]
@@ -311,8 +443,8 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(2, parsedArgs);
-            Assert.Equal("-b", options.Name);
-            Assert.False(options.Beta);
+            Assert.Equal("-b", options.Name.Value);
+            Assert.False(options.Beta.IsFound);
         }
 
         [Fact]
@@ -327,7 +459,32 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(
-                ["--min has min value 0.5.", "--max has max value 2.5.", "--ranged has value in range [0.5, 2.5]."],
+                [
+                    "--min has min value 0.5.",
+                    "--max has max value 2.5.",
+                    "--ranged has value in range [0.5, 2.5].",
+                    "--big has max value 9007199254740992.",
+                    "--pair arg 2 has max value 10."
+                ],
+                helpLines);
+        }
+
+        [Fact]
+        public void RequirementsPrintTheOptionsTheyReference()
+        {
+            // Setup.
+            var options = new RelatedOptions();
+
+            // Action.
+            var helpLines = options.Requirements.Select(requirement => requirement.PrintHelpLine(options)).ToArray();
+
+            // Assert.
+            Assert.Equal(
+                [
+                    "--amount, --ttl are mutual exclusive.",
+                    "If --postage is present then --label, --ttl are forbidden.",
+                    "If --postage is present then --amount has max value 30."
+                ],
                 helpLines);
         }
 

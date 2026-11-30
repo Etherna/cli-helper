@@ -27,7 +27,7 @@ namespace Etherna.CliHelper.Commands.Models
         public void ConstructorAcceptsUppercaseNames(string name)
         {
             // Action.
-            var argument = new CommandArgument<int>(name, "Description", _ => { });
+            var argument = new CommandArgument<int>(name, "Description");
 
             // Assert.
             Assert.Equal(name, argument.Name);
@@ -47,7 +47,7 @@ namespace Etherna.CliHelper.Commands.Models
         public void ConstructorRejectsInvalidNames(string name)
         {
             // Action and assert.
-            Assert.Throws<ArgumentException>(() => new CommandArgument<string>(name, "Description", _ => { }));
+            Assert.Throws<ArgumentException>(() => new CommandArgument<string>(name, "Description"));
         }
     }
 }

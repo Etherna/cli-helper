@@ -21,36 +21,30 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
     /// <summary>
     /// Verifies another requirement when an option is present.
     /// </summary>
-    /// <param name="optionsName">The name of the option, short or long</param>
+    /// <param name="option">The option</param>
     /// <param name="thenRequirement">The requirement verified when the option is present</param>
     public class IfPresentThenOptionRequirement(
-        string optionsName,
+        CommandOption option,
         OptionRequirementBase thenRequirement)
-        : OptionRequirementBase([optionsName])
+        : OptionRequirementBase([option, .. thenRequirement?.Options ?? throw new ArgumentNullException(nameof(thenRequirement))])
     {
         // Methods.
         /// <inheritdoc />
-        public override string PrintHelpLine(CommandOptionsBase commandOptions)
-        {
-            ArgumentNullException.ThrowIfNull(commandOptions);
-            
-            return ComposeSentence(
-                commandOptions.FindOptionByName(OptionsNames.First()).LongName,
-                thenRequirement.PrintHelpLine(commandOptions));
-        }
+        public override string PrintHelpLine(CommandOptionsBase commandOptions) =>
+            ComposeSentence(option.LongName, thenRequirement.PrintHelpLine(commandOptions));
 
         /// <inheritdoc />
-        public override IEnumerable<OptionRequirementError> ValidateOptions(CommandOptionsBase commandOptions, IEnumerable<ParsedOption> parsedOptions)
+        public override IEnumerable<OptionRequirementError> ValidateOptions(
+            CommandOptionsBase commandOptions,
+            IEnumerable<ParsedOption> parsedOptions)
         {
-            var optName = OptionsNames.First();
-            
-            if (!TryFindParsedOption(parsedOptions, optName, out _))
+            if (!TryFindParsedOption(parsedOptions, option, out var parsedOption))
                 return [];
 
             var thenErrors = thenRequirement.ValidateOptions(commandOptions, parsedOptions);
 
             return thenErrors.Select(thenError =>
-                new OptionRequirementError(ComposeSentence(optName, thenError.Message)));
+                new OptionRequirementError(ComposeSentence(parsedOption!.ParsedName, thenError.Message)));
         }
 
         // Helpers.

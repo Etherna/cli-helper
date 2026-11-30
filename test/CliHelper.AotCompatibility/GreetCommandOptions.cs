@@ -14,6 +14,7 @@
 
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
+using System;
 using System.Collections.Generic;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -21,19 +22,21 @@ namespace Etherna.CliHelper.AotCompatibility
     internal sealed class GreetCommandOptions : CommandOptionsBase
     {
         // Properties.
-        public override IEnumerable<CommandOption> Definitions =>
-        [
-            new CommandOption<string>("-n", "--name", "Name to greet", value => Name = value),
-            new CommandEnumOption<GreetStyle>(null, "--style", "How to greet", value => Style = value),
-            new CommandOption<int>(null, "--times", "How many times to greet", value => Times = value)
-        ];
-        public string? Name { get; private set; }
+        //options, in the order of the help
+        public CommandOption<string> Name { get; } = new("-n", "--name", "Name to greet");
+        public CommandOption<int> Times { get; } = new(null, "--times", "How many times to greet", defaultValue: 1);
+        public CommandEnumOption<GreetStyle> Style { get; } = new(null, "--style", "How to greet");
+        public CommandConvertedOption<char> Mark { get; } =
+            new(null, "--mark", "Punctuation closing the greeting", ParseMark, defaultValue: '!');
+
         public override IEnumerable<OptionRequirementBase> Requirements =>
         [
-            new RequireOneOfOptionRequirement("--name"),
-            new MinValueOptionRequirement("--times", 1)
+            new RequireOneOfOptionRequirement(Name),
+            new MinValueOptionRequirement<int>(Times, 1)
         ];
-        public GreetStyle Style { get; private set; }
-        public int Times { get; private set; } = 1;
+
+        // Helpers.
+        private static char ParseMark(string arg) =>
+            arg is "!" or "." or "?" ? arg[0] : throw new ArgumentException($"'{arg}' is not a punctuation mark.");
     }
 }

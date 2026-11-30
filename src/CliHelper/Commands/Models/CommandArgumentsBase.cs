@@ -16,6 +16,7 @@ using Etherna.CliHelper.Commands.Models.ArgumentRequirements;
 using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 
@@ -23,17 +24,24 @@ namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
     /// Base class of the arguments of a command: their definitions, and the requirements they have to satisfy.
-    /// The arguments take the args following the commands path and its options, converted, before any command
-    /// of the path is executed.
+    /// Every argument is a public property holding its <see cref="CommandArgument"/>, like
+    /// <c>public CommandArgument&lt;int&gt; Hours { get; } = new("HOURS", "Hours from now");</c>, declared in the
+    /// order the arguments take the args, which is read from the line declaring them. The arguments take the
+    /// args following the commands path and its options, converted, before any command of the path is
+    /// executed.
     /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
     public abstract class CommandArgumentsBase
     {
         // Properties.
         /// <summary>
-        /// The definitions of the arguments, in the order they take the args. Only optional arguments can follow
-        /// an optional argument, and only the last argument can be variadic.
+        /// The definitions of the arguments, in the order they take the args: the public properties holding a
+        /// <see cref="CommandArgument"/>, in the order they are declared, the ones of a base class first. Only
+        /// optional arguments can follow an optional argument, and only the last argument can be variadic.
         /// </summary>
-        public abstract IEnumerable<CommandArgument> Definitions { get; }
+        /// <exception cref="InvalidOperationException">The arguments are not declared as such, or a requirement
+        /// references another argument</exception>
+        public IEnumerable<CommandArgument> Definitions => GetVerifiedDefinitions(GetType().Name);
         /// <summary>
         /// The requirements the arguments have to satisfy, verified after the args are parsed. None by default.
         /// </summary>
@@ -41,13 +49,22 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Helpers.
         /// <summary>
-        /// Get the definitions, after verifying their names and their order.
+        /// Get the definitions, after verifying how they are declared, their names and their order, and that
+        /// the requirements reference only them.
         /// </summary>
-        /// <exception cref="InvalidOperationException">A name is defined more than once, a required argument
-        /// follows an optional one, or a variadic argument is not the last one</exception>
+        /// <exception cref="InvalidOperationException">A property holds no argument, or returns a new one on
+        /// every read, or two arguments are declared on the same line or in different files, or a name is
+        /// defined more than once, or a required argument follows an optional one, or a variadic argument is not
+        /// the last one, or a requirement references another argument</exception>
         internal CommandArgument[] GetVerifiedDefinitions(string commandPathNames)
         {
-            var definitions = Definitions.ToArray();
+            var definitions = DefinitionsReader.Read<CommandArgument>(
+                this,
+                GetType(),
+                commandPathNames,
+                "Argument",
+                a => a.Name,
+                a => (a.DeclarationFilePath, a.DeclarationLine));
             for (var i = 0; i < definitions.Length; i++)
             {
                 var argument = definitions[i];
@@ -61,6 +78,12 @@ namespace Etherna.CliHelper.Commands.Models
                     throw new InvalidOperationException(
                         $"Argument {argument.Name} of command '{commandPathNames}' is variadic, but is not the last argument");
             }
+
+            var foreignArgument = Requirements.SelectMany(r => r.Arguments).FirstOrDefault(a => !definitions.Contains(a));
+            if (foreignArgument is not null)
+                throw new InvalidOperationException(
+                    $"A requirement of command '{commandPathNames}' references argument {foreignArgument.Name}, which is not one of its arguments");
+
             return definitions;
         }
 

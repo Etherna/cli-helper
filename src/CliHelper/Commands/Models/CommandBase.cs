@@ -163,8 +163,10 @@ namespace Etherna.CliHelper.Commands.Models
         /// user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
         /// defined by one of its ancestors, or returns a new instance of its <see cref="Options"/> or
-        /// <see cref="Arguments"/> on every read, or the last command of the path defines an argument name twice,
-        /// a required argument after an optional one, or a variadic argument before the last one</exception>
+        /// <see cref="Arguments"/> on every read, or declares an option or an argument returning a new instance
+        /// on every read or in an unknown order, or has a requirement referencing an option or an argument not
+        /// its own, or the last command of the path defines an argument name twice, a required argument after an
+        /// optional one, or a variadic argument before the last one</exception>
         public async Task RunAsync(string[] args)
         {
             ArgumentNullException.ThrowIfNull(args);
@@ -232,7 +234,7 @@ namespace Etherna.CliHelper.Commands.Models
             ArgumentNullException.ThrowIfNull(strBuilder);
             
             if (Options is not null)
-                AppendOptionDefinitionsHelp(strBuilder, "Options:", Options);
+                AppendOptionDefinitionsHelp(strBuilder, "Options:", Options.GetVerifiedDefinitions(CommandPathNames));
         }
         
         /// <summary>
@@ -292,9 +294,8 @@ namespace Etherna.CliHelper.Commands.Models
         private static void AppendOptionDefinitionsHelp(
             StringBuilder strBuilder,
             string header,
-            CommandOptionsBase options)
+            CommandOption[] definitions)
         {
-            var definitions = options.Definitions.ToArray();
             if (definitions.Length == 0) return;
             
             strBuilder.AppendLine(header);
@@ -406,7 +407,7 @@ namespace Etherna.CliHelper.Commands.Models
                     AppendOptionDefinitionsHelp(
                         strBuilder,
                         $"Options of {ancestorCommand.CommandPathNames}:",
-                        ancestorOptions);
+                        ancestorOptions.GetVerifiedDefinitions(ancestorCommand.CommandPathNames));
 
             // Add argument requirements.
             string[] argumentRequirementHelpLines = Arguments is { } commandArguments ?

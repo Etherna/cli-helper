@@ -13,15 +13,19 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// The definition of an argument of a command: its name, the type of its values, and how many values it
-    /// takes. The arguments follow the commands path and its options in the args, in the order they are defined.
-    /// An argument is defined as a <see cref="CommandArgument{TValue}"/>, or a
-    /// <see cref="CommandEnumArgument{TEnum}"/> with values of an enum type.
+    /// The definition of an argument of a command: its name, the type of its values, how many values it takes,
+    /// and the values found in the args. The arguments follow the commands path and its options in the args, in
+    /// the order they are declared. An argument is defined as a <see cref="CommandArgument{TValue}"/>, a
+    /// <see cref="CommandEnumArgument{TEnum}"/> with values of an enum type, or a
+    /// <see cref="CommandConvertedArgument{TValue}"/> with values the application converts, declared as a
+    /// property of its <see cref="CommandArgumentsBase"/>, holding a single instance.
     /// </summary>
     public abstract class CommandArgument
     {
@@ -34,11 +38,15 @@ namespace Etherna.CliHelper.Commands.Models
             string description,
             Type valueType,
             bool isOptional,
-            bool isVariadic)
+            bool isVariadic,
+            string declarationFilePath,
+            int declarationLine)
         {
             if (!nameRegex.IsMatch(name))
                 throw new ArgumentException("Invalid argument name");
 
+            DeclarationFilePath = declarationFilePath;
+            DeclarationLine = declarationLine;
             Description = description;
             IsOptional = isOptional;
             IsVariadic = isVariadic;
@@ -51,6 +59,10 @@ namespace Etherna.CliHelper.Commands.Models
         /// The description of the argument, in the help.
         /// </summary>
         public string Description { get; }
+        /// <summary>
+        /// Whether the argument is found in the args, with at least one value.
+        /// </summary>
+        public bool IsFound { get; private set; }
         /// <summary>
         /// Whether the argument can be omitted: only optional arguments can follow it.
         /// </summary>
@@ -69,7 +81,24 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public Type ValueType { get; }
 
+        // Internal properties.
+        /// <summary>
+        /// The file declaring the argument.
+        /// </summary>
+        internal string DeclarationFilePath { get; }
+        /// <summary>
+        /// The line declaring the argument, giving its position among the arguments.
+        /// </summary>
+        internal int DeclarationLine { get; }
+
         // Protected helpers.
+        /// <summary>
+        /// Convert a value of the argument found in the args, and keep it.
+        /// </summary>
+        /// <exception cref="ArgumentException">The value can't be converted. The message is meant for the
+        /// user</exception>
+        private protected abstract void ConvertValue(string value, string commandPathNames);
+
         /// <summary>
         /// The error for a value of the argument that can't be converted, a mistake of the user.
         /// </summary>
@@ -78,11 +107,15 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Helpers.
         /// <summary>
-        /// Convert a value of the argument found in the args, and pass it on.
+        /// Convert a value of the argument found in the args, and keep it.
         /// </summary>
         /// <exception cref="ArgumentException">The value can't be converted. The message is meant for the
         /// user</exception>
-        internal abstract void ParseValue(string value, string commandPathNames);
+        internal void ParseValue(string value, string commandPathNames)
+        {
+            ConvertValue(value, commandPathNames);
+            IsFound = true;
+        }
     }
 
     /// <summary>
@@ -95,26 +128,55 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="name">The name, uppercase letters, digits and underscores starting with a letter, like
     /// <c>OUTPUT_DIR</c>. Another name throws <see cref="ArgumentException"/></param>
     /// <param name="description">The description of the argument, in the help</param>
-    /// <param name="onFound">Invoked with each value of the argument found in the args, converted</param>
     /// <param name="isOptional">Whether the argument can be omitted. False by default</param>
     /// <param name="isVariadic">Whether the argument takes all the remaining args as its values. False by
     /// default</param>
+    /// <param name="defaultValue">The value when the argument is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the argument, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the argument, set by the compiler: the arguments take
+    /// the args in the order of their lines</param>
     public sealed class CommandArgument<TValue>(
         string name,
         string description,
-        Action<TValue> onFound,
         bool isOptional = false,
-        bool isVariadic = false)
-        : CommandArgument(name, description, typeof(TValue), isOptional, isVariadic)
+        bool isVariadic = false,
+        TValue? defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
+        : CommandArgument(
+            name,
+            description,
+            typeof(TValue),
+            isOptional,
+            isVariadic,
+            declarationFilePath,
+            declarationLine),
+            ICommandArgumentValues<TValue>
         where TValue : IParsable<TValue>
     {
-        // Helpers.
-        internal override void ParseValue(string value, string commandPathNames)
+        // Fields.
+        private readonly List<TValue> values = [];
+
+        // Properties.
+        /// <summary>
+        /// The value converted, when the argument is found in the args, otherwise the default value. The first
+        /// one of a variadic argument.
+        /// </summary>
+        public TValue? Value => values.Count != 0 ? values[0] : defaultValue;
+        /// <summary>
+        /// The values converted, in their order: one, or all the remaining args of a variadic argument. None
+        /// when the argument is not found in the args.
+        /// </summary>
+        public IReadOnlyList<TValue> Values => values;
+        CommandArgument ICommandArgumentValues<TValue>.Argument => this;
+
+        // Protected helpers.
+        private protected override void ConvertValue(string value, string commandPathNames)
         {
-            if (!ValueConverter.TryConvert<TValue>(value, out var parsedValue))
+            if (!ValueConverter.TryConvert<TValue>(value, out var convertedValue))
                 throw NotConvertible(value, commandPathNames);
 
-            onFound(parsedValue);
+            values.Add(convertedValue);
         }
     }
 }

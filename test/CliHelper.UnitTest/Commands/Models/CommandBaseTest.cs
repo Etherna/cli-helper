@@ -33,6 +33,7 @@ namespace Etherna.CliHelper.Commands.Models
         //   │   └── list    alias ls, -a/--all, -h/--hidden
         //   ├── echo        runs with no args
         //   ├── fresh       -n/--name string, options returning a new instance on every read
+        //   ├── stale       -s/--stale, an option returning a new instance on every read
         //   ├── index       -i/--index-filename string, conflicting with the root short name
         //   └── tag         -x/--api-key, conflicting with the root long name
         private sealed class CapturingIoService : IIoService
@@ -86,10 +87,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class FreshCommandOptions : CommandOptionsBase
         {
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<string>("-n", "--name", "Name", _ => { })
-            ];
+            public CommandOption<string> Name { get; } = new("-n", "--name", "Name");
         }
 
         private sealed class FundCommand(ExecutionRecorder recorder) : CommandBase
@@ -101,26 +99,20 @@ namespace Etherna.CliHelper.Commands.Models
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.FundArgs = commandArgs;
-                recorder.FundPin = Options.Pin;
-                recorder.FundTraffic = Options.Traffic;
+                recorder.FundPin = Options.Pin.IsFound;
+                recorder.FundTraffic = Options.Traffic.IsFound;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class FundCommandOptions : CommandOptionsBase
         {
-            public bool Pin { get; private set; }
-            public bool Traffic { get; private set; }
-
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new("-p", "--pin", "Fund pinning", () => Pin = true),
-                new("-t", "--traffic", "Fund traffic", () => Traffic = true)
-            ];
+            public CommandOption Pin { get; } = new("-p", "--pin", "Fund pinning");
+            public CommandOption Traffic { get; } = new("-t", "--traffic", "Fund traffic");
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
             [
-                new RequireOneOfOptionRequirement("-p", "-t")
+                new RequireOneOfOptionRequirement(Pin, Traffic)
             ];
         }
 
@@ -134,10 +126,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class IndexCommandOptions : CommandOptionsBase
         {
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<string>("-i", "--index-filename", "Index file name", _ => { })
-            ];
+            public CommandOption<string> IndexFilename { get; } = new("-i", "--index-filename", "Index file name");
         }
 
         [CommandAlias("ls")]
@@ -149,22 +138,16 @@ namespace Etherna.CliHelper.Commands.Models
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.ListExecuted = true;
-                recorder.ListAll = Options.All;
-                recorder.ListHidden = Options.Hidden;
+                recorder.ListAll = Options.All.IsFound;
+                recorder.ListHidden = Options.Hidden.IsFound;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class ListCommandOptions : CommandOptionsBase
         {
-            public bool All { get; private set; }
-            public bool Hidden { get; private set; }
-
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new("-a", "--all", "List all", () => All = true),
-                new("-h", "--hidden", "List hidden", () => Hidden = true)
-            ];
+            public CommandOption All { get; } = new("-a", "--all", "List all");
+            public CommandOption Hidden { get; } = new("-h", "--hidden", "List hidden");
         }
 
         [CommandAlias("res")]
@@ -185,28 +168,21 @@ namespace Etherna.CliHelper.Commands.Models
             {
                 recorder.RootArgs = commandArgs;
                 recorder.RootExecuted = true;
-                recorder.RootApiKey = Options.ApiKey;
-                recorder.RootIgnoreUpdate = Options.IgnoreUpdate;
+                recorder.RootApiKey = Options.ApiKey.Value;
+                recorder.RootIgnoreUpdate = Options.IgnoreUpdate.IsFound;
                 await ExecuteSubCommandAsync(commandArgs);
             }
         }
 
         private sealed class RootCommandOptions : CommandOptionsBase
         {
-            public string? ApiKey { get; private set; }
-            public bool IgnoreUpdate { get; private set; }
-            public int Retries { get; private set; } = 1;
-
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<string>("-k", "--api-key", "Api key", value => ApiKey = value),
-                new("-i", "--ignore-update", "Ignore updates", () => IgnoreUpdate = true),
-                new CommandOption<int>(null, "--retries", "Retries", value => Retries = value)
-            ];
+            public CommandOption<string> ApiKey { get; } = new("-k", "--api-key", "Api key");
+            public CommandOption IgnoreUpdate { get; } = new("-i", "--ignore-update", "Ignore updates");
+            public CommandOption<int> Retries { get; } = new(null, "--retries", "Retries", defaultValue: 1);
 
             public override IEnumerable<OptionRequirementBase> Requirements =>
             [
-                new MinValueOptionRequirement("--retries", 1)
+                new MinValueOptionRequirement<int>(Retries, 1)
             ];
         }
 
@@ -214,6 +190,17 @@ namespace Etherna.CliHelper.Commands.Models
             ExecutionRecorder Recorder,
             CapturingIoService Io,
             Exception? Exception);
+
+        private sealed class StaleCommand : CommandBase
+        {
+            public override string Description => "Return a new option on every read";
+            public override StaleCommandOptions Options { get; } = new();
+        }
+
+        private sealed class StaleCommandOptions : CommandOptionsBase
+        {
+            public CommandOption Stale => new("-s", "--stale", "Stale flag");
+        }
 
         private sealed class TagCommand : CommandBase
         {
@@ -225,10 +212,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class TagCommandOptions : CommandOptionsBase
         {
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new CommandOption<string>("-x", "--api-key", "Tag api key", _ => { })
-            ];
+            public CommandOption<string> ApiKey { get; } = new("-x", "--api-key", "Tag api key");
         }
 
         // Consts.
@@ -287,6 +271,7 @@ namespace Etherna.CliHelper.Commands.Models
             "  resource    Manage resources",
             "  echo        Echo args",
             "  fresh       Return new options on every read",
+            "  stale       Return a new option on every read",
             "  index       Index things",
             "  tag         Tag things",
             "",
@@ -512,6 +497,22 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Equal(expectedMessage, result.Exception.Message);
         }
 
+        [Theory]
+        [InlineData("-s")]
+        [InlineData("--help")]
+        public async Task RunAsyncRejectsOptionDefinitionsReturningANewInstanceOnEveryRead(string arg)
+        {
+            // Action.
+            var result = await RunAsync("stale", arg);
+
+            // Assert.
+            Assert.IsType<InvalidOperationException>(result.Exception);
+            Assert.Equal(
+                "Option --stale of command 'root stale' must return the same instance on every read, like { get; } = new(...)",
+                result.Exception.Message);
+            Assert.False(result.Recorder.RootExecuted);
+        }
+
         [Fact]
         public async Task RunAsyncRejectsOptionsReturningANewInstanceOnEveryRead()
         {
@@ -587,6 +588,7 @@ namespace Etherna.CliHelper.Commands.Models
                         .AddCommand<ListCommand>())
                     .AddCommand<EchoCommand>()
                     .AddCommand<FreshCommand>()
+                    .AddCommand<StaleCommand>()
                     .AddCommand<IndexCommand>()
                     .AddCommand<TagCommand>());
 

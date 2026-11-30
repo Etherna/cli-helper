@@ -15,74 +15,73 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Numerics;
 
 namespace Etherna.CliHelper.Commands.Models.OptionRequirements
 {
     /// <summary>
-    /// Requires the arg of an option to be a number in a range, bounds included.
+    /// Requires an arg of an option, converted to its type, to be in a range, bounds included.
     /// </summary>
-    public class RangeOptionRequirement : OptionRequirementBase
+    /// <typeparam name="TValue">The number type of the arg</typeparam>
+    public class RangeOptionRequirement<TValue> : OptionRequirementBase
+        where TValue : INumber<TValue>
     {
+        // Fields.
+        private readonly ICommandOptionArg<TValue> arg;
+
         // Constructor.
         /// <summary>
-        /// Require the arg of an option to be a number in a range, bounds included.
+        /// Require an arg of an option, converted to its type, to be in a range, bounds included.
         /// </summary>
-        /// <param name="optionsName">The name of the option, short or long</param>
+        /// <param name="arg">The arg: an option requiring one arg, like <c>Times</c>, or one of the args of an
+        /// option requiring more, like <c>Range.Arg2</c></param>
         /// <param name="minValue">The min value, included</param>
         /// <param name="maxValue">The max value, included</param>
         /// <exception cref="ArgumentException">The min value is not lower than the max value</exception>
-        public RangeOptionRequirement(string optionsName,
-            double minValue,
-            double maxValue) : base([optionsName])
+        public RangeOptionRequirement(
+            ICommandOptionArg<TValue> arg,
+            TValue minValue,
+            TValue maxValue)
+            : base([arg?.CommandOption ?? throw new ArgumentNullException(nameof(arg))])
         {
             if (minValue >= maxValue)
                 throw new ArgumentException("Min value must be smaller than max value");
-            
+
             MaxValue = maxValue;
             MinValue = minValue;
+            this.arg = arg;
         }
 
         // Properties.
         /// <summary>
         /// The max value, included.
         /// </summary>
-        public double MaxValue { get; }
+        public TValue MaxValue { get; }
         /// <summary>
         /// The min value, included.
         /// </summary>
-        public double MinValue { get; }
+        public TValue MinValue { get; }
 
         // Methods.
         /// <inheritdoc />
-        public override string PrintHelpLine(CommandOptionsBase commandOptions)
-        {
-            ArgumentNullException.ThrowIfNull(commandOptions);
-            
-            return ComposeSentence(commandOptions.FindOptionByName(OptionsNames.First()).LongName);
-        }
+        public override string PrintHelpLine(CommandOptionsBase commandOptions) =>
+            ComposeSentence(arg.CommandOption.LongName);
 
         /// <inheritdoc />
         public override IEnumerable<OptionRequirementError> ValidateOptions(
             CommandOptionsBase commandOptions,
             IEnumerable<ParsedOption> parsedOptions)
         {
-            var optName = OptionsNames.First();
-            
-            if (!TryFindParsedOption(parsedOptions, optName, out var parsedOption))
+            if (!TryFindParsedOption(parsedOptions, arg.CommandOption, out var parsedOption))
                 return [];
 
-            if (!double.TryParse(parsedOption!.ParsedArgs.First(), NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleArg))
-                return [new OptionRequirementError(
-                    $"Invalid argument value: {parsedOption.ParsedName} {parsedOption.ParsedArgs.First()}")];
-
-            return doubleArg >= MinValue && doubleArg <= MaxValue
+            return arg.Value! >= MinValue && arg.Value! <= MaxValue
                 ? []
-                : [new OptionRequirementError(ComposeSentence(parsedOption.ParsedName))];
+                : [new OptionRequirementError(ComposeSentence(parsedOption!.ParsedName))];
         }
 
         // Helpers.
         private string ComposeSentence(string optName) =>
-            string.Create(CultureInfo.InvariantCulture, $"{optName} has value in range [{MinValue}, {MaxValue}].");
+            string.Create(CultureInfo.InvariantCulture, $"{NameArg(arg, optName)} has value in range [{MinValue}, {MaxValue}].");
     }
 }

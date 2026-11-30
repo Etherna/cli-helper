@@ -12,46 +12,37 @@
 // You should have received a copy of the GNU Lesser General Public License along with Cli Helper.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 
 namespace Etherna.CliHelper.Commands.Models.ArgumentRequirements
 {
     /// <summary>
-    /// Requires the values of an argument to be numbers not greater than a max value.
+    /// Requires the values of an argument, converted to their type, not to be greater than a max value.
     /// </summary>
-    /// <param name="argumentName">The name of the argument</param>
+    /// <typeparam name="TValue">The number type of the values</typeparam>
+    /// <param name="argument">The argument</param>
     /// <param name="maxValue">The max value, included</param>
-    public class MaxValueArgumentRequirement(
-        string argumentName,
-        double maxValue)
-        : ArgumentRequirementBase([argumentName])
+    public class MaxValueArgumentRequirement<TValue>(
+        ICommandArgumentValues<TValue> argument,
+        TValue maxValue)
+        : ArgumentRequirementBase([argument?.Argument ?? throw new ArgumentNullException(nameof(argument))])
+        where TValue : INumber<TValue>
     {
         // Methods.
         /// <inheritdoc />
         public override string PrintHelpLine(CommandArgumentsBase commandArguments) =>
-            string.Create(CultureInfo.InvariantCulture, $"{ArgumentsNames.First()} has max value {maxValue}.");
+            string.Create(CultureInfo.InvariantCulture, $"{argument.Argument.Name} has max value {maxValue}.");
 
         /// <inheritdoc />
         public override IEnumerable<ArgumentRequirementError> ValidateArguments(
             CommandArgumentsBase commandArguments,
-            IEnumerable<ParsedArgument> parsedArguments)
-        {
-            if (!TryFindParsedArgument(parsedArguments, ArgumentsNames.First(), out var parsedArgument))
-                return [];
-
-            foreach (var value in parsedArgument!.ParsedValues)
-            {
-                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleValue))
-                    return [new ArgumentRequirementError(
-                        $"Invalid argument value: {parsedArgument.Argument.Name} {value}")];
-
-                if (doubleValue > maxValue)
-                    return [new ArgumentRequirementError(PrintHelpLine(commandArguments))];
-            }
-
-            return [];
-        }
+            IEnumerable<ParsedArgument> parsedArguments) =>
+            argument.Values.All(value => value <= maxValue)
+                ? []
+                : [new ArgumentRequirementError(PrintHelpLine(commandArguments))];
     }
 }
