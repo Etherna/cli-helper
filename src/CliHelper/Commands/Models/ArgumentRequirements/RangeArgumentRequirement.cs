@@ -16,70 +16,65 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 
 namespace Etherna.CliHelper.Commands.Models.ArgumentRequirements
 {
     /// <summary>
-    /// Requires the values of an argument to be numbers in a range, bounds included.
+    /// Requires the values of an argument, converted to their type, to be in a range, bounds included.
     /// </summary>
-    public class RangeArgumentRequirement : ArgumentRequirementBase
+    /// <typeparam name="TValue">The number type of the values</typeparam>
+    public class RangeArgumentRequirement<TValue> : ArgumentRequirementBase
+        where TValue : INumber<TValue>
     {
+        // Fields.
+        private readonly ICommandArgumentValues<TValue> argument;
+
         // Constructor.
         /// <summary>
-        /// Require the values of an argument to be numbers in a range, bounds included.
+        /// Require the values of an argument, converted to their type, to be in a range, bounds included.
         /// </summary>
-        /// <param name="argumentName">The name of the argument</param>
+        /// <param name="argument">The argument</param>
         /// <param name="minValue">The min value, included</param>
         /// <param name="maxValue">The max value, included</param>
         /// <exception cref="ArgumentException">The min value is not lower than the max value</exception>
         public RangeArgumentRequirement(
-            string argumentName,
-            double minValue,
-            double maxValue) : base([argumentName])
+            ICommandArgumentValues<TValue> argument,
+            TValue minValue,
+            TValue maxValue)
+            : base([argument?.Argument ?? throw new ArgumentNullException(nameof(argument))])
         {
             if (minValue >= maxValue)
                 throw new ArgumentException("Min value must be smaller than max value");
 
             MaxValue = maxValue;
             MinValue = minValue;
+            this.argument = argument;
         }
 
         // Properties.
         /// <summary>
         /// The max value, included.
         /// </summary>
-        public double MaxValue { get; }
+        public TValue MaxValue { get; }
         /// <summary>
         /// The min value, included.
         /// </summary>
-        public double MinValue { get; }
+        public TValue MinValue { get; }
 
         // Methods.
         /// <inheritdoc />
         public override string PrintHelpLine(CommandArgumentsBase commandArguments) =>
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"{ArgumentsNames.First()} has value in range [{MinValue}, {MaxValue}].");
+                $"{argument.Argument.Name} has value in range [{MinValue}, {MaxValue}].");
 
         /// <inheritdoc />
         public override IEnumerable<ArgumentRequirementError> ValidateArguments(
             CommandArgumentsBase commandArguments,
-            IEnumerable<ParsedArgument> parsedArguments)
-        {
-            if (!TryFindParsedArgument(parsedArguments, ArgumentsNames.First(), out var parsedArgument))
-                return [];
-
-            foreach (var value in parsedArgument!.ParsedValues)
-            {
-                if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleValue))
-                    return [new ArgumentRequirementError(
-                        $"Invalid argument value: {parsedArgument.Argument.Name} {value}")];
-
-                if (doubleValue < MinValue || doubleValue > MaxValue)
-                    return [new ArgumentRequirementError(PrintHelpLine(commandArguments))];
-            }
-
-            return [];
-        }
+            IEnumerable<ParsedArgument> parsedArguments) =>
+            argument.Values.All(value => value >= MinValue && value <= MaxValue)
+                ? []
+                : [new ArgumentRequirementError(PrintHelpLine(commandArguments))];
     }
 }

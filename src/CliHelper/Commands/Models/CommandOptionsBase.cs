@@ -16,13 +16,18 @@ using Etherna.CliHelper.Commands.Models.OptionRequirements;
 using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
     /// Base class of the options of a command: their definitions, and the requirements they have to satisfy.
+    /// Every option is a public property holding its <see cref="CommandOption"/>, like
+    /// <c>public CommandOption&lt;int&gt; Times { get; } = new(null, "--times", "How many times");</c>, declared in
+    /// the order of the help, which reads it from the line declaring it.
     /// </summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)]
     public abstract class CommandOptionsBase
     {
         // Properties.
@@ -31,24 +36,18 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public bool AreRequired => Requirements.OfType<RequireOneOfOptionRequirement>().Any();
         /// <summary>
-        /// The definitions of the options.
+        /// The definitions of the options: the public properties holding a <see cref="CommandOption"/>, in the
+        /// order they are declared, the ones of a base class first.
         /// </summary>
-        public abstract IEnumerable<CommandOption> Definitions { get; }
+        /// <exception cref="InvalidOperationException">The options are not declared as such, or a requirement
+        /// references another option</exception>
+        public IEnumerable<CommandOption> Definitions => GetVerifiedDefinitions(GetType().Name);
         /// <summary>
         /// The requirements the options have to satisfy, verified after the args are parsed. None by default.
         /// </summary>
         public virtual IEnumerable<OptionRequirementBase> Requirements => [];
-        
+
         // Methods.
-        /// <summary>
-        /// Find the definition of an option by its short or long name.
-        /// </summary>
-        /// <param name="name">The short or long name of the option</param>
-        /// <returns>The option definition</returns>
-        /// <exception cref="InvalidOperationException">No option has the name</exception>
-        public CommandOption FindOptionByName(string name) =>
-            Definitions.First(o => o.ShortName == name || o.LongName == name);
-        
         /// <summary>
         /// Parse the options at the start of args, against these options alone.
         /// Short options compose POSIX style: "-ab" is "-a -b", and an option requiring args ends the group,
@@ -61,6 +60,8 @@ namespace Etherna.CliHelper.Commands.Models
         /// <exception cref="ArgumentException">The args are not valid options, or they violate a requirement.
         /// The message is meant for the user, and names no commands path: these options are parsed out of
         /// one</exception>
+        /// <exception cref="InvalidOperationException">The options are not declared as such, or a requirement
+        /// references another option</exception>
         public int ParseArgs(
             string[] args,
             IIoService ioService)
@@ -70,16 +71,43 @@ namespace Etherna.CliHelper.Commands.Models
 
             var optionsParser = new OptionsParser();
             optionsParser.AddOptions(this, GetType().Name);
-            
+
             // Parse options.
             var parsedArgsCount = 0;
             while (parsedArgsCount < args.Length && args[parsedArgsCount].StartsWith('-'))
                 parsedArgsCount = optionsParser.ParseOption(args, parsedArgsCount, null);
-            
+
             // Verify option requirements.
             optionsParser.ValidateRequirements(ioService);
 
             return parsedArgsCount;
+        }
+
+        // Helpers.
+        /// <summary>
+        /// Get the definitions, after verifying how they are declared, and that the requirements reference only
+        /// them.
+        /// </summary>
+        /// <param name="ownerName">The commands path of the options, naming them in the errors</param>
+        /// <exception cref="InvalidOperationException">A property holds no option, or returns a new one on every
+        /// read, or two options are declared on the same line or in different files, or a requirement
+        /// references another option</exception>
+        internal CommandOption[] GetVerifiedDefinitions(string ownerName)
+        {
+            var definitions = DefinitionsReader.Read<CommandOption>(
+                this,
+                GetType(),
+                ownerName,
+                "Option",
+                o => o.LongName,
+                o => (o.DeclarationFilePath, o.DeclarationLine));
+
+            var foreignOption = Requirements.SelectMany(r => r.Options).FirstOrDefault(o => !definitions.Contains(o));
+            if (foreignOption is not null)
+                throw new InvalidOperationException(
+                    $"A requirement of command '{ownerName}' references option {foreignOption.LongName}, which is not one of its options");
+
+            return definitions;
         }
     }
 }

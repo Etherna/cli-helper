@@ -13,6 +13,8 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace Etherna.CliHelper.Commands.Models
 {
@@ -25,26 +27,54 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="name">The name, uppercase letters, digits and underscores starting with a letter, like
     /// <c>OUTPUT_DIR</c>. Another name throws <see cref="ArgumentException"/></param>
     /// <param name="description">The description of the argument, in the help</param>
-    /// <param name="onFound">Invoked with each value of the argument found in the args, converted</param>
     /// <param name="isOptional">Whether the argument can be omitted. False by default</param>
     /// <param name="isVariadic">Whether the argument takes all the remaining args as its values. False by
     /// default</param>
+    /// <param name="defaultValue">The value when the argument is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the argument, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the argument, set by the compiler</param>
     public sealed class CommandEnumArgument<TEnum>(
         string name,
         string description,
-        Action<TEnum> onFound,
         bool isOptional = false,
-        bool isVariadic = false)
-        : CommandArgument(name, description, typeof(TEnum), isOptional, isVariadic)
+        bool isVariadic = false,
+        TEnum defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
+        : CommandArgument(
+            name,
+            description,
+            typeof(TEnum),
+            isOptional,
+            isVariadic,
+            declarationFilePath,
+            declarationLine),
+            ICommandArgumentValues<TEnum>
         where TEnum : struct, Enum
     {
-        // Helpers.
-        internal override void ParseValue(string value, string commandPathNames)
+        // Fields.
+        private readonly List<TEnum> values = [];
+
+        // Properties.
+        /// <summary>
+        /// The value converted, when the argument is found in the args, otherwise the default value. The first
+        /// one of a variadic argument.
+        /// </summary>
+        public TEnum Value => values.Count != 0 ? values[0] : defaultValue;
+        /// <summary>
+        /// The values converted, in their order: one, or all the remaining args of a variadic argument. None
+        /// when the argument is not found in the args.
+        /// </summary>
+        public IReadOnlyList<TEnum> Values => values;
+        CommandArgument ICommandArgumentValues<TEnum>.Argument => this;
+
+        // Protected helpers.
+        private protected override void ConvertValue(string value, string commandPathNames)
         {
-            if (!ValueConverter.TryConvertEnum<TEnum>(value, out var parsedValue))
+            if (!ValueConverter.TryConvertEnum<TEnum>(value, out var convertedValue))
                 throw NotConvertible(value, commandPathNames);
 
-            onFound(parsedValue);
+            values.Add(convertedValue);
         }
     }
 }

@@ -20,34 +20,32 @@ namespace Etherna.CliHelper.Commands.Models.OptionRequirements
     /// <summary>
     /// Forbids the options.
     /// </summary>
-    /// <param name="optionsNames">The names of the forbidden options, short or long</param>
-    public class ForbiddenOptionRequirement(params string[] optionsNames)
-        : OptionRequirementBase(optionsNames)
+    /// <param name="options">The forbidden options</param>
+    public class ForbiddenOptionRequirement(params CommandOption[] options)
+        : OptionRequirementBase(options)
     {
         // Methods.
         /// <inheritdoc />
         public override string PrintHelpLine(CommandOptionsBase commandOptions) =>
-            string.Join(", ", OptionsNames.Select(n => commandOptions.FindOptionByName(n).LongName)) +
-            (OptionsNames.Count == 1 ? " is forbidden." : " are forbidden.");
+            ComposeSentence(Options.Select(o => o.LongName).ToArray());
 
         /// <inheritdoc />
-        public override IEnumerable<OptionRequirementError> ValidateOptions(CommandOptionsBase commandOptions, IEnumerable<ParsedOption> parsedOptions)
+        public override IEnumerable<OptionRequirementError> ValidateOptions(
+            CommandOptionsBase commandOptions,
+            IEnumerable<ParsedOption> parsedOptions)
         {
-            if (OptionsNames.Any(optName => TryFindParsedOption(parsedOptions, optName, out _)))
-            {
-                var invalidParsedNames = parsedOptions.Where(parsedOpt =>
-                        OptionsNames.Contains(parsedOpt.Option.ShortName) ||
-                        OptionsNames.Contains(parsedOpt.Option.LongName))
-                    .Select(foundOpt => foundOpt.ParsedName);
+            var foundParsedNames = parsedOptions
+                .Where(parsedOpt => Options.Contains(parsedOpt.Option))
+                .Select(parsedOpt => parsedOpt.ParsedName)
+                .ToArray();
 
-                return [new OptionRequirementError(ComposeSentence(invalidParsedNames))];
-            }
-
-            return [];
+            return foundParsedNames.Length != 0
+                ? [new OptionRequirementError(ComposeSentence(foundParsedNames))]
+                : [];
         }
         
         // Helpers.
-        private static string ComposeSentence(IEnumerable<string> optNames) =>
-            string.Join(", ", optNames) + (optNames.Count() == 1 ? " is forbidden." : " are forbidden.");
+        private static string ComposeSentence(string[] optNames) =>
+            string.Join(", ", optNames) + (optNames.Length == 1 ? " is forbidden." : " are forbidden.");
     }
 }

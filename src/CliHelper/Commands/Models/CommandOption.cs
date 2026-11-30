@@ -14,25 +14,27 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// The definition of an option of a command: its names, and the args it requires. An option requiring no
-    /// args, a flag, is a <see cref="CommandOption"/>. An option requiring args is a
+    /// The definition of an option of a command: its names, the args it requires, and whether it is found in the
+    /// args. An option requiring no args, a flag, is a <see cref="CommandOption"/>. An option requiring args is a
     /// <see cref="CommandOption{T1}"/>, up to <see cref="CommandOption{T1, T2, T3, T4, T5}"/>, with the types of
-    /// its args, or a <see cref="CommandEnumOption{TEnum}"/> requiring an arg of an enum type. The args are
+    /// its args, a <see cref="CommandEnumOption{TEnum}"/> requiring an arg of an enum type, or a
+    /// <see cref="CommandConvertedOption{TValue}"/> requiring an arg the application converts. The args are
     /// converted like the command arguments: by their <see cref="IParsable{TSelf}"/> implementation, with the
     /// invariant culture, and numbers without group separators. An arg that can't be converted is a mistake of
-    /// the user.
+    /// the user. An option is declared as a property of its <see cref="CommandOptionsBase"/>, holding a single
+    /// instance, like <c>public CommandOption Shout { get; } = new("-s", "--shout", "Greet in uppercase");</c>
     /// </summary>
     public class CommandOption
     {
         // Fields.
         private static readonly Regex longNameRegex = new("^--[A-Za-z0-9-]+$");
         private static readonly Regex shortNameRegex = new("^-[A-Za-z0-9]$");
-        private readonly Action<string[], OptionArgConverter> invoke;
 
         // Constructors.
         /// <summary>
@@ -42,14 +44,17 @@ namespace Etherna.CliHelper.Commands.Models
         /// none</param>
         /// <param name="longName">The long name, two dashes and letters, digits or dashes like <c>--name</c></param>
         /// <param name="description">The description of the option, in the help</param>
-        /// <param name="onFound">Invoked when the option is found in the args</param>
+        /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+        /// <param name="declarationLine">The line declaring the option, set by the compiler: the options are in
+        /// the order of their lines</param>
         /// <exception cref="ArgumentException">A name is not valid</exception>
         public CommandOption(
             string? shortName,
             string longName,
             string description,
-            Action onFound)
-            : this(shortName, longName, description, [], (_, _) => onFound())
+            [CallerFilePath] string declarationFilePath = "",
+            [CallerLineNumber] int declarationLine = 0)
+            : this(shortName, longName, description, [], declarationFilePath, declarationLine)
         { }
 
         private protected CommandOption(
@@ -57,7 +62,8 @@ namespace Etherna.CliHelper.Commands.Models
             string longName,
             string description,
             Type[] requiredArgTypes,
-            Action<string[], OptionArgConverter> invoke)
+            string declarationFilePath,
+            int declarationLine)
         {
             if (shortName is not null && !shortNameRegex.IsMatch(shortName))
                 throw new ArgumentException("Invalid short option name");
@@ -65,11 +71,12 @@ namespace Etherna.CliHelper.Commands.Models
             if (!longNameRegex.IsMatch(longName))
                 throw new ArgumentException("Invalid long option name");
 
+            DeclarationFilePath = declarationFilePath;
+            DeclarationLine = declarationLine;
             Description = description;
             LongName = longName;
             RequiredArgTypes = requiredArgTypes;
             ShortName = shortName;
-            this.invoke = invoke;
         }
 
         // Properties.
@@ -77,6 +84,10 @@ namespace Etherna.CliHelper.Commands.Models
         /// The description of the option, in the help.
         /// </summary>
         public string Description { get; }
+        /// <summary>
+        /// Whether the option is found in the args.
+        /// </summary>
+        public bool IsFound { get; private set; }
         /// <summary>
         /// The long name of the option, like <c>--name</c>.
         /// </summary>
@@ -90,65 +101,125 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public string? ShortName { get; }
 
+        // Internal properties.
+        /// <summary>
+        /// The file declaring the option.
+        /// </summary>
+        internal string DeclarationFilePath { get; }
+        /// <summary>
+        /// The line declaring the option, giving its order among the options.
+        /// </summary>
+        internal int DeclarationLine { get; }
+
+        // Protected helpers.
+        /// <summary>
+        /// Convert the args of the option found in the args, and keep them. A flag has none.
+        /// </summary>
+        /// <exception cref="ArgumentException">An arg can't be converted. The message is meant for the
+        /// user</exception>
+        private protected virtual void ConvertArgs(string[] args, OptionArgConverter converter) { }
+
         // Helpers.
         /// <summary>
-        /// Invoke the option with its args, converted to their types.
+        /// Set the option as found in the args, with its args converted to their types.
         /// </summary>
         /// <param name="args">The args of the option, one per required type</param>
         /// <param name="converter">The converter of the args, reporting the ones that can't be converted</param>
         /// <exception cref="ArgumentException">An arg can't be converted. The message is meant for the
         /// user</exception>
-        internal void Invoke(string[] args, OptionArgConverter converter) => invoke(args, converter);
+        internal void SetFound(string[] args, OptionArgConverter converter)
+        {
+            ConvertArgs(args, converter);
+            IsFound = true;
+        }
     }
 
     /// <summary>
-    /// The definition of an option of a command requiring one arg.
+    /// The definition of an option of a command requiring one arg. A value requirement references the option
+    /// itself, like <c>new MinValueOptionRequirement&lt;int&gt;(Times, 1)</c>.
     /// </summary>
     /// <typeparam name="T1">The type of the arg</typeparam>
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the arg converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The value when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandOption<T1>(
         string? shortName,
         string longName,
         string description,
-        Action<T1> onFound)
-        : CommandOption(
-            shortName,
-            longName,
-            description,
-            [typeof(T1)],
-            (args, converter) => onFound(converter.Convert<T1>(args[0])))
-        where T1 : IParsable<T1>;
+        T1? defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
+        : CommandOption(shortName, longName, description, [typeof(T1)], declarationFilePath, declarationLine),
+            ICommandOptionArg<T1>
+        where T1 : IParsable<T1>
+    {
+        // Properties.
+        /// <summary>
+        /// The arg converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public T1? Value { get; private set; } = defaultValue;
+        CommandOption ICommandOptionArg<T1>.CommandOption => this;
+        int ICommandOptionArg<T1>.Position => 1;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = converter.Convert<T1>(args[0]);
+    }
 
     /// <summary>
-    /// The definition of an option of a command requiring two args.
+    /// The definition of an option of a command requiring two args. A value requirement references one of
+    /// them, like <c>new MaxValueOptionRequirement&lt;int&gt;(Range.Arg2, 10)</c>.
     /// </summary>
     /// <typeparam name="T1">The type of the first arg</typeparam>
     /// <typeparam name="T2">The type of the second arg</typeparam>
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the args converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The args when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandOption<T1, T2>(
         string? shortName,
         string longName,
         string description,
-        Action<T1, T2> onFound)
+        (T1?, T2?) defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
         : CommandOption(
             shortName,
             longName,
             description,
             [typeof(T1), typeof(T2)],
-            (args, converter) => onFound(
-                converter.Convert<T1>(args[0]),
-                converter.Convert<T2>(args[1])))
+            declarationFilePath,
+            declarationLine)
         where T1 : IParsable<T1>
-        where T2 : IParsable<T2>;
+        where T2 : IParsable<T2>
+    {
+        // Properties.
+        /// <summary>
+        /// The first arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T1> Arg1 => new(this, 1, () => Value.Item1);
+        /// <summary>
+        /// The second arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T2> Arg2 => new(this, 2, () => Value.Item2);
+        /// <summary>
+        /// The args converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public (T1?, T2?) Value { get; private set; } = defaultValue;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = (converter.Convert<T1>(args[0]), converter.Convert<T2>(args[1]));
+    }
 
     /// <summary>
-    /// The definition of an option of a command requiring three args.
+    /// The definition of an option of a command requiring three args. A value requirement references one of
+    /// them, like <c>new MaxValueOptionRequirement&lt;int&gt;(Range.Arg2, 10)</c>.
     /// </summary>
     /// <typeparam name="T1">The type of the first arg</typeparam>
     /// <typeparam name="T2">The type of the second arg</typeparam>
@@ -156,27 +227,56 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the args converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The args when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandOption<T1, T2, T3>(
         string? shortName,
         string longName,
         string description,
-        Action<T1, T2, T3> onFound)
+        (T1?, T2?, T3?) defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
         : CommandOption(
             shortName,
             longName,
             description,
             [typeof(T1), typeof(T2), typeof(T3)],
-            (args, converter) => onFound(
-                converter.Convert<T1>(args[0]),
-                converter.Convert<T2>(args[1]),
-                converter.Convert<T3>(args[2])))
+            declarationFilePath,
+            declarationLine)
         where T1 : IParsable<T1>
         where T2 : IParsable<T2>
-        where T3 : IParsable<T3>;
+        where T3 : IParsable<T3>
+    {
+        // Properties.
+        /// <summary>
+        /// The first arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T1> Arg1 => new(this, 1, () => Value.Item1);
+        /// <summary>
+        /// The second arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T2> Arg2 => new(this, 2, () => Value.Item2);
+        /// <summary>
+        /// The third arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T3> Arg3 => new(this, 3, () => Value.Item3);
+        /// <summary>
+        /// The args converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public (T1?, T2?, T3?) Value { get; private set; } = defaultValue;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = (
+                converter.Convert<T1>(args[0]),
+                converter.Convert<T2>(args[1]),
+                converter.Convert<T3>(args[2]));
+    }
 
     /// <summary>
-    /// The definition of an option of a command requiring four args.
+    /// The definition of an option of a command requiring four args. A value requirement references one of
+    /// them, like <c>new MaxValueOptionRequirement&lt;int&gt;(Range.Arg2, 10)</c>.
     /// </summary>
     /// <typeparam name="T1">The type of the first arg</typeparam>
     /// <typeparam name="T2">The type of the second arg</typeparam>
@@ -185,29 +285,62 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the args converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The args when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandOption<T1, T2, T3, T4>(
         string? shortName,
         string longName,
         string description,
-        Action<T1, T2, T3, T4> onFound)
+        (T1?, T2?, T3?, T4?) defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
         : CommandOption(
             shortName,
             longName,
             description,
             [typeof(T1), typeof(T2), typeof(T3), typeof(T4)],
-            (args, converter) => onFound(
-                converter.Convert<T1>(args[0]),
-                converter.Convert<T2>(args[1]),
-                converter.Convert<T3>(args[2]),
-                converter.Convert<T4>(args[3])))
+            declarationFilePath,
+            declarationLine)
         where T1 : IParsable<T1>
         where T2 : IParsable<T2>
         where T3 : IParsable<T3>
-        where T4 : IParsable<T4>;
+        where T4 : IParsable<T4>
+    {
+        // Properties.
+        /// <summary>
+        /// The first arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T1> Arg1 => new(this, 1, () => Value.Item1);
+        /// <summary>
+        /// The second arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T2> Arg2 => new(this, 2, () => Value.Item2);
+        /// <summary>
+        /// The third arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T3> Arg3 => new(this, 3, () => Value.Item3);
+        /// <summary>
+        /// The fourth arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T4> Arg4 => new(this, 4, () => Value.Item4);
+        /// <summary>
+        /// The args converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public (T1?, T2?, T3?, T4?) Value { get; private set; } = defaultValue;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = (
+                converter.Convert<T1>(args[0]),
+                converter.Convert<T2>(args[1]),
+                converter.Convert<T3>(args[2]),
+                converter.Convert<T4>(args[3]));
+    }
 
     /// <summary>
-    /// The definition of an option of a command requiring five args.
+    /// The definition of an option of a command requiring five args. A value requirement references one of
+    /// them, like <c>new MaxValueOptionRequirement&lt;int&gt;(Range.Arg2, 10)</c>.
     /// </summary>
     /// <typeparam name="T1">The type of the first arg</typeparam>
     /// <typeparam name="T2">The type of the second arg</typeparam>
@@ -217,26 +350,62 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the args converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The args when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandOption<T1, T2, T3, T4, T5>(
         string? shortName,
         string longName,
         string description,
-        Action<T1, T2, T3, T4, T5> onFound)
+        (T1?, T2?, T3?, T4?, T5?) defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
         : CommandOption(
             shortName,
             longName,
             description,
             [typeof(T1), typeof(T2), typeof(T3), typeof(T4), typeof(T5)],
-            (args, converter) => onFound(
-                converter.Convert<T1>(args[0]),
-                converter.Convert<T2>(args[1]),
-                converter.Convert<T3>(args[2]),
-                converter.Convert<T4>(args[3]),
-                converter.Convert<T5>(args[4])))
+            declarationFilePath,
+            declarationLine)
         where T1 : IParsable<T1>
         where T2 : IParsable<T2>
         where T3 : IParsable<T3>
         where T4 : IParsable<T4>
-        where T5 : IParsable<T5>;
+        where T5 : IParsable<T5>
+    {
+        // Properties.
+        /// <summary>
+        /// The first arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T1> Arg1 => new(this, 1, () => Value.Item1);
+        /// <summary>
+        /// The second arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T2> Arg2 => new(this, 2, () => Value.Item2);
+        /// <summary>
+        /// The third arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T3> Arg3 => new(this, 3, () => Value.Item3);
+        /// <summary>
+        /// The fourth arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T4> Arg4 => new(this, 4, () => Value.Item4);
+        /// <summary>
+        /// The fifth arg, for a requirement.
+        /// </summary>
+        public CommandOptionArg<T5> Arg5 => new(this, 5, () => Value.Item5);
+        /// <summary>
+        /// The args converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public (T1?, T2?, T3?, T4?, T5?) Value { get; private set; } = defaultValue;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = (
+                converter.Convert<T1>(args[0]),
+                converter.Convert<T2>(args[1]),
+                converter.Convert<T3>(args[2]),
+                converter.Convert<T4>(args[3]),
+                converter.Convert<T5>(args[4]));
+    }
 }

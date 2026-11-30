@@ -19,17 +19,18 @@ namespace Etherna.CliHelper.Commands.Models.ArgumentRequirements
 {
     /// <summary>
     /// Base class of a requirement on the arguments of a command, verified after the args are parsed, and
-    /// described in the help.
+    /// described in the help. It references the definitions of the arguments it is about, which must be
+    /// arguments of the same <see cref="CommandArgumentsBase"/>.
     /// </summary>
-    /// <param name="argumentsNames">The names of the arguments the requirement is about</param>
+    /// <param name="arguments">The arguments the requirement is about</param>
     public abstract class ArgumentRequirementBase(
-        IReadOnlyCollection<string> argumentsNames)
+        IReadOnlyCollection<CommandArgument> arguments)
     {
         // Properties.
         /// <summary>
-        /// The names of the arguments the requirement is about.
+        /// The arguments the requirement is about.
         /// </summary>
-        public IReadOnlyCollection<string> ArgumentsNames { get; protected set; } = argumentsNames;
+        public IReadOnlyCollection<CommandArgument> Arguments { get; protected set; } = arguments;
 
         // Methods.
         /// <summary>
@@ -52,18 +53,18 @@ namespace Etherna.CliHelper.Commands.Models.ArgumentRequirements
 
         // Protected helpers.
         /// <summary>
-        /// Find an argument found in the args by its name.
+        /// Find an argument in the arguments found in the args.
         /// </summary>
         /// <param name="parsedArguments">The arguments found in the args</param>
-        /// <param name="argumentName">The name of the argument</param>
+        /// <param name="argument">The definition of the argument</param>
         /// <param name="foundParsedArgument">The parsed argument, or null when it is not found</param>
         /// <returns>Whether the argument is found</returns>
         protected static bool TryFindParsedArgument(
             IEnumerable<ParsedArgument> parsedArguments,
-            string argumentName,
+            CommandArgument argument,
             out ParsedArgument? foundParsedArgument)
         {
-            foundParsedArgument = parsedArguments.SingleOrDefault(parsArg => parsArg.Argument.Name == argumentName);
+            foundParsedArgument = parsedArguments.SingleOrDefault(parsArg => ReferenceEquals(parsArg.Argument, argument));
             return foundParsedArgument is not null;
         }
     }

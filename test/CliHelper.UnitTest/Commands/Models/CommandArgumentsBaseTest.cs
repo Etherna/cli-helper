@@ -29,15 +29,16 @@ namespace Etherna.CliHelper.Commands.Models
         // Internal classes.
         // The command tree:
         //   root
-        //   ├── get       RESOURCE_ID guid, [OUTPUT_DIR string]
+        //   ├── get       RESOURCE_ID guid, [OUTPUT_DIR string] (default .)
         //   ├── put       -p/--pin, COPIES int32 (max 5), SOURCE string...
         //   ├── scale     REPLICAS int32 (min 1), [WEIGHT double ...] (range 0 to 1)
-        //   ├── raw       VALUE string (min 0, max 20, range 0 to 20), a number only to its requirements
-        //   ├── numbers   D decimal, F single, H half
+        //   ├── numbers   D decimal (max 0.1), F single, H half
         //   ├── paint     COLOR color, an enum
+        //   ├── delay     DELAY timespan, converted from seconds by the application
         //   ├── twice     NAME, NAME, defined twice
         //   ├── late      [NAME], ID, required after an optional argument
         //   ├── greedy    WORDS..., NAME, variadic before the last argument
+        //   ├── foreign   VALUE string, a requirement on an argument of another instance
         //   └── fresh     VALUE string, arguments returning a new instance on every read
         private sealed class CapturingIoService : IIoService
         {
@@ -57,17 +58,59 @@ namespace Etherna.CliHelper.Commands.Models
 
         public enum Color { Red, Green, Blue }
 
+        private sealed class DelayCommand(ExecutionRecorder recorder) : CommandBase
+        {
+            public override DelayCommandArguments Arguments { get; } = new();
+            public override string Description => "Wait some time";
+
+            protected override Task ExecuteAsync(string[] commandArgs)
+            {
+                recorder.CommandArgs = commandArgs;
+                recorder.Delay = Arguments.Delay.Value;
+                return Task.CompletedTask;
+            }
+        }
+
+        private sealed class DelayCommandArguments : CommandArgumentsBase
+        {
+            public CommandConvertedArgument<TimeSpan> Delay { get; } = new("DELAY", "Seconds to wait", ParseSeconds);
+
+            private static TimeSpan ParseSeconds(string value) =>
+                int.TryParse(value, CultureInfo.InvariantCulture, out var seconds) ?
+                    TimeSpan.FromSeconds(seconds) :
+                    throw new ArgumentException($"'{value}' is not a number of seconds.");
+        }
+
         private sealed class ExecutionRecorder
         {
             public Color? Color { get; set; }
             public string[]? CommandArgs { get; set; }
             public int? Copies { get; set; }
+            public TimeSpan? Delay { get; set; }
             public string? OutputDir { get; set; }
             public bool Pin { get; set; }
             public int? Replicas { get; set; }
             public Guid? ResourceId { get; set; }
             public IReadOnlyList<string>? Sources { get; set; }
             public IReadOnlyList<double>? Weights { get; set; }
+        }
+
+        private sealed class ForeignCommand : CommandBase
+        {
+            public override ForeignCommandArguments Arguments { get; } = new();
+            public override string Description => "Require a value of an argument of another instance";
+        }
+
+        private sealed class ForeignCommandArguments : CommandArgumentsBase
+        {
+            private static readonly CommandArgument<int> otherArgument = new("OTHER", "Other");
+
+            public CommandArgument<string> Value { get; } = new("VALUE", "Value");
+
+            public override IEnumerable<ArgumentRequirementBase> Requirements =>
+            [
+                new MinValueArgumentRequirement<int>(otherArgument, 1)
+            ];
         }
 
         private sealed class FreshCommand : CommandBase
@@ -78,10 +121,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class FreshCommandArguments : CommandArgumentsBase
         {
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<string>("VALUE", "Value", _ => { })
-            ];
+            public CommandArgument<string> Value { get; } = new("VALUE", "Value");
         }
 
         private sealed class GetCommand(ExecutionRecorder recorder) : CommandBase
@@ -92,22 +132,17 @@ namespace Etherna.CliHelper.Commands.Models
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
-                recorder.OutputDir = Arguments.OutputDir;
-                recorder.ResourceId = Arguments.ResourceId;
+                recorder.OutputDir = Arguments.OutputDir.Value;
+                recorder.ResourceId = Arguments.ResourceId.Value;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class GetCommandArguments : CommandArgumentsBase
         {
-            public string? OutputDir { get; private set; }
-            public Guid ResourceId { get; private set; }
-
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<Guid>("RESOURCE_ID", "Resource to get", v => ResourceId = v),
-                new CommandArgument<string>("OUTPUT_DIR", "Directory to save it in", v => OutputDir = v, isOptional: true)
-            ];
+            public CommandArgument<Guid> ResourceId { get; } = new("RESOURCE_ID", "Resource to get");
+            public CommandArgument<string> OutputDir { get; } =
+                new("OUTPUT_DIR", "Directory to save it in", isOptional: true, defaultValue: ".");
         }
 
         private sealed class GreedyCommand : CommandBase
@@ -118,11 +153,8 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class GreedyCommandArguments : CommandArgumentsBase
         {
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<string>("WORDS", "Words", _ => { }, isVariadic: true),
-                new CommandArgument<string>("NAME", "Name", _ => { })
-            ];
+            public CommandArgument<string> Words { get; } = new("WORDS", "Words", isVariadic: true);
+            public CommandArgument<string> Name { get; } = new("NAME", "Name");
         }
 
         private sealed class LateCommand : CommandBase
@@ -133,11 +165,8 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class LateCommandArguments : CommandArgumentsBase
         {
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<string>("NAME", "Name", _ => { }, isOptional: true),
-                new CommandArgument<int>("ID", "Id", _ => { })
-            ];
+            public CommandArgument<string> Name { get; } = new("NAME", "Name", isOptional: true);
+            public CommandArgument<int> Id { get; } = new("ID", "Id");
         }
 
         private sealed class NumbersCommand : CommandBase
@@ -148,11 +177,13 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class NumbersCommandArguments : CommandArgumentsBase
         {
-            public override IEnumerable<CommandArgument> Definitions =>
+            public CommandArgument<decimal> D { get; } = new("D", "Decimal");
+            public CommandArgument<float> F { get; } = new("F", "Float");
+            public CommandArgument<Half> H { get; } = new("H", "Half");
+
+            public override IEnumerable<ArgumentRequirementBase> Requirements =>
             [
-                new CommandArgument<decimal>("D", "Decimal", _ => { }),
-                new CommandArgument<float>("F", "Float", _ => { }),
-                new CommandArgument<Half>("H", "Half", _ => { })
+                new MaxValueArgumentRequirement<decimal>(D, 0.1m)
             ];
         }
 
@@ -163,19 +194,14 @@ namespace Etherna.CliHelper.Commands.Models
 
             protected override Task ExecuteAsync(string[] commandArgs)
             {
-                recorder.Color = Arguments.Color;
+                recorder.Color = Arguments.Color.Value;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class PaintCommandArguments : CommandArgumentsBase
         {
-            public Color Color { get; private set; }
-
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandEnumArgument<Color>("COLOR", "Color to paint with", v => Color = v)
-            ];
+            public CommandEnumArgument<Color> Color { get; } = new("COLOR", "Color to paint with");
         }
 
         private sealed class PutCommand(ExecutionRecorder recorder) : CommandBase
@@ -187,61 +213,27 @@ namespace Etherna.CliHelper.Commands.Models
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
-                recorder.Copies = Arguments.Copies;
-                recorder.Pin = Options.Pin;
-                recorder.Sources = Arguments.Sources;
+                recorder.Copies = Arguments.Copies.Value;
+                recorder.Pin = Options.Pin.IsFound;
+                recorder.Sources = Arguments.Sources.Values;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class PutCommandArguments : CommandArgumentsBase
         {
-            private readonly List<string> sources = [];
-
-            public int Copies { get; private set; }
-            public IReadOnlyList<string> Sources => sources;
-
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<int>("COPIES", "Copies to keep", v => Copies = v),
-                new CommandArgument<string>("SOURCE", "Sources to put", sources.Add, isVariadic: true)
-            ];
+            public CommandArgument<int> Copies { get; } = new("COPIES", "Copies to keep");
+            public CommandArgument<string> Sources { get; } = new("SOURCE", "Sources to put", isVariadic: true);
 
             public override IEnumerable<ArgumentRequirementBase> Requirements =>
             [
-                new MaxValueArgumentRequirement("COPIES", 5)
+                new MaxValueArgumentRequirement<int>(Copies, 5)
             ];
         }
 
         private sealed class PutCommandOptions : CommandOptionsBase
         {
-            public bool Pin { get; private set; }
-
-            public override IEnumerable<CommandOption> Definitions =>
-            [
-                new("-p", "--pin", "Pin the copies", () => Pin = true)
-            ];
-        }
-
-        private sealed class RawCommand : CommandBase
-        {
-            public override RawCommandArguments Arguments { get; } = new();
-            public override string Description => "Take a value checked as a number by its requirements only";
-        }
-
-        private sealed class RawCommandArguments : CommandArgumentsBase
-        {
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<string>("VALUE", "Value", _ => { })
-            ];
-
-            public override IEnumerable<ArgumentRequirementBase> Requirements =>
-            [
-                new MinValueArgumentRequirement("VALUE", 0),
-                new MaxValueArgumentRequirement("VALUE", 20),
-                new RangeArgumentRequirement("VALUE", 0, 20)
-            ];
+            public CommandOption Pin { get; } = new("-p", "--pin", "Pin the copies");
         }
 
         private sealed class RootCommand : CommandBase
@@ -258,29 +250,22 @@ namespace Etherna.CliHelper.Commands.Models
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
-                recorder.Replicas = Arguments.Replicas;
-                recorder.Weights = Arguments.Weights;
+                recorder.Replicas = Arguments.Replicas.Value;
+                recorder.Weights = Arguments.Weights.Values;
                 return Task.CompletedTask;
             }
         }
 
         private sealed class ScaleCommandArguments : CommandArgumentsBase
         {
-            private readonly List<double> weights = [];
-
-            public int Replicas { get; private set; }
-            public IReadOnlyList<double> Weights => weights;
-
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<int>("REPLICAS", "Replicas to run", v => Replicas = v),
-                new CommandArgument<double>("WEIGHT", "Weights of the replicas", weights.Add, isOptional: true, isVariadic: true)
-            ];
+            public CommandArgument<int> Replicas { get; } = new("REPLICAS", "Replicas to run");
+            public CommandArgument<double> Weights { get; } =
+                new("WEIGHT", "Weights of the replicas", isOptional: true, isVariadic: true);
 
             public override IEnumerable<ArgumentRequirementBase> Requirements =>
             [
-                new MinValueArgumentRequirement("REPLICAS", 1),
-                new RangeArgumentRequirement("WEIGHT", 0, 1)
+                new MinValueArgumentRequirement<int>(Replicas, 1),
+                new RangeArgumentRequirement<double>(Weights, 0, 1)
             ];
         }
 
@@ -297,11 +282,8 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class TwiceCommandArguments : CommandArgumentsBase
         {
-            public override IEnumerable<CommandArgument> Definitions =>
-            [
-                new CommandArgument<string>("NAME", "Name", _ => { }),
-                new CommandArgument<string>("NAME", "Name again", _ => { })
-            ];
+            public CommandArgument<string> Name { get; } = new("NAME", "Name");
+            public CommandArgument<string> NameAgain { get; } = new("NAME", "Name again");
         }
 
         // Consts.
@@ -379,11 +361,9 @@ namespace Etherna.CliHelper.Commands.Models
                 "Invalid arguments:",
                 "  REPLICAS has min value 1.",
                 "  WEIGHT has value in range [0, 1].") },     //all of them
-            { ["raw", "1,5"], JoinLines(
+            { ["numbers", "0.10000000000000000001", "1", "1"], JoinLines(
                 "Invalid arguments:",
-                "  Invalid argument value: VALUE 1,5",
-                "  Invalid argument value: VALUE 1,5",
-                "  Invalid argument value: VALUE 1,5") }      //no group separators: not 15, in the bounds
+                "  D has max value 0.1.") }                   //equal to the bound as a double
         };
 
         // Tests.
@@ -399,6 +379,17 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.True(result.Recorder.Pin);
             Assert.Equal(new[] { "a", "b" }, result.Recorder.Sources);
             Assert.Equal(new[] { "2", "a", "b" }, result.Recorder.CommandArgs);
+        }
+
+        [Fact]
+        public async Task RunAsyncConvertsArgumentsWithTheConversionOfTheApplication()
+        {
+            // Action.
+            var result = await RunAsync("delay", "90");
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.Equal(TimeSpan.FromSeconds(90), result.Recorder.Delay);
         }
 
         [Fact]
@@ -438,9 +429,9 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "get", ResourceId }, null)]
+        [InlineData(new[] { "get", ResourceId }, ".")]
         [InlineData(new[] { "get", ResourceId, "out" }, "out")]
-        public async Task RunAsyncLeavesOmittedOptionalArgumentsUnset(string[] args, string? expectedOutputDir)
+        public async Task RunAsyncGivesOmittedOptionalArgumentsTheirDefaultValue(string[] args, string expectedOutputDir)
         {
             // Action.
             var result = await RunAsync(args);
@@ -481,6 +472,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "twice", "a", "b" }, "Argument NAME of command 'root twice' is defined more than once")]
         [InlineData(new[] { "late" }, "Argument ID of command 'root late' is required, but follows an optional argument")]
         [InlineData(new[] { "greedy", "a", "b" }, "Argument WORDS of command 'root greedy' is variadic, but is not the last argument")]
+        [InlineData(new[] { "foreign", "a" }, "A requirement of command 'root foreign' references argument OTHER, which is not one of its arguments")]
         public async Task RunAsyncRejectsInvalidArgumentDefinitions(string[] args, string expectedMessage)
         {
             // Action.
@@ -504,6 +496,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "numbers", "1", "1", "1,5" }, "root numbers: '1,5' is not a valid half for H.")]
         [InlineData(new[] { "paint", "7" }, "root paint: '7' is not a valid color for COLOR.")]          //a number the enum doesn't define
         [InlineData(new[] { "paint", "purple" }, "root paint: 'purple' is not a valid color for COLOR.")]
+        [InlineData(new[] { "delay", "soon" }, "'soon' is not a number of seconds.")]                    //by the conversion of the application
         public async Task RunAsyncRejectsInvalidArgumentsBeforeExecutingTheCommand(string[] args, string expectedMessage)
         {
             // Action.
@@ -571,12 +564,13 @@ namespace Etherna.CliHelper.Commands.Models
                     .AddCommand<GetCommand>()
                     .AddCommand<PutCommand>()
                     .AddCommand<ScaleCommand>()
-                    .AddCommand<RawCommand>()
                     .AddCommand<NumbersCommand>()
                     .AddCommand<PaintCommand>()
+                    .AddCommand<DelayCommand>()
                     .AddCommand<TwiceCommand>()
                     .AddCommand<LateCommand>()
                     .AddCommand<GreedyCommand>()
+                    .AddCommand<ForeignCommand>()
                     .AddCommand<FreshCommand>());
 
             await using var provider = services.BuildServiceProvider();

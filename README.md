@@ -45,9 +45,12 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **POSIX style options** — short and long names (`-n`, `--name`), composed short options (`-sn Ada` is
   `-s -n Ada`), and the options of every command of the path accepted anywhere after the command defining
   them, before the command args.
+- **Options declared as properties** — every option is a property holding its definition, which keeps
+  the value the args give it, converted to its type: `Options.Times.Value` is an `int`.
 - **Declarative option requirements** — required options, mutually exclusive and forbidden options,
-  numeric bounds, and requirements applied only when another option is present. Every violated
-  requirement is reported at once, before any command runs.
+  numeric bounds, and requirements applied only when another option is present. They reference the
+  options themselves, so the compiler checks their names and types. Every violated requirement is
+  reported at once, before any command runs.
 - **Typed arguments** — the args after the options are declared like the options, with names, types and
   numeric bounds: `CommandArgument<int>` hands over an `int`, an argument can be optional or take all the
   remaining args, and a missing, unexpected or invalid argument is reported before any command runs.
@@ -100,7 +103,6 @@ command other names in the args: `AddCommand` rejects an alias already used by a
 ```csharp
 using Etherna.CliHelper.Commands.Models;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 
 // tool: the root command. It runs nothing itself, it dispatches to its sub commands.
@@ -113,11 +115,7 @@ public sealed class ToolCommand : CommandBase
 
 public sealed class ToolCommandOptions : CommandOptionsBase
 {
-    public override IEnumerable<CommandOption> Definitions =>
-    [
-        new CommandOption<string>("-p", "--profile", "Settings profile to use", value => Profile = value)
-    ];
-    public string Profile { get; private set; } = "default";
+    public CommandOption<string> Profile { get; } = new("-p", "--profile", "Settings profile to use");
 }
 
 // tool clock: a group of commands, also selected as tool time.
@@ -149,27 +147,39 @@ sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it.
 The options of a command are a `CommandOptionsBase`, held by the command overriding `Options` with their
 type: `public override GreetCommandOptions Options { get; } = new();`. That single instance is set from the
 args before the command runs, so a property creating a new one on every read (`=> new()`) would lose
-them: running it throws `InvalidOperationException`. Every option has an optional short name, a long
-name, a description, and the action invoked when it is found:
+them: running it throws `InvalidOperationException`. Every option is a public property of the options,
+holding its definition with `{ get; } = new(...)`, which keeps what the args give it, and the command
+reads it from there: `Options.Times.Value`. The help lists the options in the order of the lines declaring
+them, the ones of a base class first, so declare them in the order they should appear. Every option has
+an optional short name, a long name and a description:
 
-- a `CommandOption` is a flag, requiring no args;
-- a `CommandOption<T>` requires an arg, and passes it to its action converted to `T`, shown in the help.
-  Up to five args, `CommandOption<T1, T2>` and so on, are passed to the action in their order. `T` is any
-  type implementing `IParsable<T>`, converted like the arguments below, with the invariant culture;
+- a `CommandOption` is a flag, requiring no args: `IsFound` says whether the args give it, like it does
+  for every option;
+- a `CommandOption<T>` requires an arg, converted to `T`, shown in the help, and kept in `Value`, which is
+  the `defaultValue` when the option is not found. Up to five args, `CommandOption<T1, T2>` and so on, are
+  kept as a tuple. `T` is any type implementing `IParsable<T>`, converted like the arguments below, with
+  the invariant culture;
 - a `CommandEnumOption<TEnum>` requires an arg of an enum type: one of its names, in any case, or the
-  number of one of its values. A number the enum doesn't define is not valid.
+  number of one of its values. A number the enum doesn't define is not valid;
+- a `CommandConvertedOption<T>` requires an arg that the application converts with a function: for a type
+  with no `IParsable<T>` implementation, or a conversion of its own.
 
 An arg that can't be converted throws `ArgumentException`, like
-`tool greet: 'two' is not a valid int32 for --times.`. An action needing its own conversion takes a
-`string`, and throws `ArgumentException` itself for a value it can't convert: it reaches the user like the
-errors of the library.
+`tool greet: 'two' is not a valid int32 for --times.`. The function of a `CommandConvertedOption<T>` throws
+`ArgumentException` itself for a value it can't convert: it reaches the user like the errors of the library,
+while the args are parsed and before any command runs. An option property creating a new option on every
+read, or two options declared on the same line, which leaves their order unknown, throw
+`InvalidOperationException`.
 
-The requirements are verified after the options of the whole path are parsed, and before any command
-runs: `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
-`MinValueOptionRequirement`, `MaxValueOptionRequirement`, `RangeOptionRequirement`, and
-`IfPresentThenOptionRequirement`, applying another requirement only when an option is present. The
-numeric ones read the arg with the invariant culture and no group separators, whatever the locale of the
-user: `1.5` is one and a half, and `1,5` is not a number.
+The requirements reference the options they are about, so the compiler checks them:
+`RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
+`MinValueOptionRequirement<T>`, `MaxValueOptionRequirement<T>`, `RangeOptionRequirement<T>`, and
+`IfPresentThenOptionRequirement`, applying another requirement only when an option is present. They are
+verified after the options of the whole path are parsed, and before any command runs. The value ones
+compare the converted arg with their bounds, in its type: `T` is the number type of the arg, like `int`,
+`long`, `double` or `decimal`, so a `long` or a `decimal` is checked without losing precision, while a
+requirement of another type, or on an enum option or a flag, doesn't compile. On an option requiring more
+args they reference one of them, like `new MaxValueOptionRequirement<int>(Range.Arg2, 10)`.
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;
@@ -179,20 +189,15 @@ using System.Threading.Tasks;
 
 public sealed class GreetCommandOptions : CommandOptionsBase
 {
-    public override IEnumerable<CommandOption> Definitions =>
-    [
-        new CommandOption<string>("-n", "--name", "Who to greet", value => Name = value),
-        new("-s", "--shout", "Greet in uppercase", () => Shout = true),
-        new CommandOption<int>(null, "--times", "How many times to greet", value => Times = value)
-    ];
-    public string? Name { get; private set; }
+    public CommandOption<string> Name { get; } = new("-n", "--name", "Who to greet");
+    public CommandOption Shout { get; } = new("-s", "--shout", "Greet in uppercase");
+    public CommandOption<int> Times { get; } = new(null, "--times", "How many times to greet", defaultValue: 1);
+
     public override IEnumerable<OptionRequirementBase> Requirements =>
     [
-        new RequireOneOfOptionRequirement("--name"),
-        new RangeOptionRequirement("--times", 1, 10)
+        new RequireOneOfOptionRequirement(Name),
+        new RangeOptionRequirement<int>(Times, 1, 10)
     ];
-    public bool Shout { get; private set; }
-    public int Times { get; private set; } = 1;
 }
 
 public sealed class GreetCommand : CommandBase
@@ -202,9 +207,9 @@ public sealed class GreetCommand : CommandBase
 
     protected override Task ExecuteAsync(string[] commandArgs)
     {
-        var greeting = $"Hello {Options.Name}!";
-        for (var i = 0; i < Options.Times; i++)
-            IoService.WriteLine(Options.Shout ? greeting.ToUpperInvariant() : greeting);
+        var greeting = $"Hello {Options.Name.Value}!";
+        for (var i = 0; i < Options.Times.Value; i++)
+            IoService.WriteLine(Options.Shout.IsFound ? greeting.ToUpperInvariant() : greeting);
         return Task.CompletedTask;
     }
 }
@@ -238,18 +243,21 @@ Run 'tool greet -h' or 'tool greet --help' to print help.
 
 The arguments of a command are a `CommandArgumentsBase`, held like the options, by the command overriding
 `Arguments` with their type: `public override LaterCommandArguments Arguments { get; } = new();`. A command
-can have options, arguments, both or neither. The arguments take the args after the options, in the order
-of their definitions. Every `CommandArgument<T>` has a name, a description, and the action invoked with
-its value, converted to `T` with the invariant culture, and numbers without group separators (`1,5` is
-not a valid `double`, rather than 15): `T` is any type implementing `IParsable<T>`, like `string`, `int`,
-`double` or `Guid`. A `CommandEnumArgument<TEnum>` takes values of an enum type, by name or number like
-`CommandEnumOption<TEnum>`. `isOptional` lets an argument be omitted (`[NAME]` in the usage), only after
-the required ones, and `isVariadic` lets the last argument take all the remaining args
-(`NAME [NAME ...]`), invoking its action once per value.
+can have options, arguments, both or neither. Every argument is a public property of the arguments,
+declared like the options, and the arguments take the args after the options in the order of the lines
+declaring them. Every `CommandArgument<T>` has a name and a description, and keeps its value in `Value`,
+converted to `T` with the invariant culture, and numbers without group separators (`1,5` is not a valid
+`double`, rather than 15): `T` is any type implementing `IParsable<T>`, like `string`, `int`, `double` or
+`Guid`. A `CommandEnumArgument<TEnum>` takes values of an enum type, by name or number like
+`CommandEnumOption<TEnum>`, and a `CommandConvertedArgument<T>` values that the application converts, like
+`CommandConvertedOption<T>`. `isOptional` lets an argument be omitted (`[NAME]` in the usage, `Value`
+being then its `defaultValue`), only after the required ones, and `isVariadic` lets the last argument take
+all the remaining args (`NAME [NAME ...]`), kept in `Values`.
 
 A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are
-verified on every value, before any command runs: `MinValueArgumentRequirement`,
-`MaxValueArgumentRequirement` and `RangeArgumentRequirement`.
+verified on every value, before any command runs: `MinValueArgumentRequirement<T>`,
+`MaxValueArgumentRequirement<T>` and `RangeArgumentRequirement<T>`, referencing their argument and
+comparing its converted values like the option ones.
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;
@@ -266,21 +274,18 @@ public sealed class LaterCommand(TimeProvider timeProvider) : CommandBase
 
     protected override Task ExecuteAsync(string[] commandArgs)
     {
-        IoService.WriteLine($"{timeProvider.GetUtcNow().AddHours(Arguments.Hours):u}");
+        IoService.WriteLine($"{timeProvider.GetUtcNow().AddHours(Arguments.Hours.Value):u}");
         return Task.CompletedTask;
     }
 }
 
 public sealed class LaterCommandArguments : CommandArgumentsBase
 {
-    public override IEnumerable<CommandArgument> Definitions =>
-    [
-        new CommandArgument<int>("HOURS", "Hours from now", value => Hours = value)
-    ];
-    public int Hours { get; private set; }
+    public CommandArgument<int> Hours { get; } = new("HOURS", "Hours from now");
+
     public override IEnumerable<ArgumentRequirementBase> Requirements =>
     [
-        new RangeArgumentRequirement("HOURS", 1, 48)
+        new RangeArgumentRequirement<int>(Hours, 1, 48)
     ];
 }
 ```
@@ -416,7 +421,7 @@ catch (ArgumentException)
 }
 
 var services = new ServiceCollection();
-services.AddSingleton(new ToolSettings(rootOptions.Profile));
+services.AddSingleton(new ToolSettings(rootOptions.Profile.Value));
 services.AddSingleton(TimeProvider.System);
 services.AddCliHelper<ConsoleIoService>()
     .AddCommand<ToolCommand>(tool => tool
@@ -439,7 +444,8 @@ catch (ArgumentException e)
     return 1;
 }
 
-public sealed record ToolSettings(string Profile);
+// A null profile is the default one.
+public sealed record ToolSettings(string? Profile);
 ```
 
 The commands then receive the settings through their constructors, like `NowCommand` receives the

@@ -34,7 +34,7 @@ namespace Etherna.CliHelper.Commands.Models
             CommandOptionsBase options,
             string name)
         {
-            public CommandOption[] Definitions { get; } = options.Definitions.ToArray();
+            public CommandOption[] Definitions { get; } = options.GetVerifiedDefinitions(name);
             public string Name { get; } = name;
             public CommandOptionsBase Options { get; } = options;
             public List<ParsedOption> ParsedOptions { get; } = [];
@@ -145,7 +145,7 @@ namespace Etherna.CliHelper.Commands.Models
             // Exec option code.
             var followingArgs = args[followingArgsIndex..(followingArgsIndex + followingArgsCount)];
             string[] optArgs = attachedArg is null ? followingArgs : [attachedArg, .. followingArgs];
-            option.Invoke(optArgs, new OptionArgConverter(optName, errorPrefix));
+            option.SetFound(optArgs, new OptionArgConverter(optName, errorPrefix));
             
             // Save on parsed options.
             owner.ParsedOptions.Add(new(option, optName, optArgs));

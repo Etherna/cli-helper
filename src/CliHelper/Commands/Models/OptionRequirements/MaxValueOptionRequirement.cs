@@ -15,50 +15,43 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
+using System.Numerics;
 
 namespace Etherna.CliHelper.Commands.Models.OptionRequirements
 {
     /// <summary>
-    /// Requires the arg of an option to be a number not greater than a max value.
+    /// Requires an arg of an option, converted to its type, not to be greater than a max value.
     /// </summary>
-    /// <param name="optionsName">The name of the option, short or long</param>
+    /// <typeparam name="TValue">The number type of the arg</typeparam>
+    /// <param name="arg">The arg: an option requiring one arg, like <c>Times</c>, or one of the args of an
+    /// option requiring more, like <c>Range.Arg2</c></param>
     /// <param name="maxValue">The max value, included</param>
-    public class MaxValueOptionRequirement(
-        string optionsName,
-        double maxValue)
-        : OptionRequirementBase([optionsName])
+    public class MaxValueOptionRequirement<TValue>(
+        ICommandOptionArg<TValue> arg,
+        TValue maxValue)
+        : OptionRequirementBase([arg?.CommandOption ?? throw new ArgumentNullException(nameof(arg))])
+        where TValue : INumber<TValue>
     {
         // Methods.
         /// <inheritdoc />
-        public override string PrintHelpLine(CommandOptionsBase commandOptions)
-        {
-            ArgumentNullException.ThrowIfNull(commandOptions);
-
-            return ComposeSentence(commandOptions.FindOptionByName(OptionsNames.First()).LongName);
-        }
+        public override string PrintHelpLine(CommandOptionsBase commandOptions) =>
+            ComposeSentence(arg.CommandOption.LongName);
 
         /// <inheritdoc />
         public override IEnumerable<OptionRequirementError> ValidateOptions(
             CommandOptionsBase commandOptions,
             IEnumerable<ParsedOption> parsedOptions)
         {
-            var optName = OptionsNames.First();
-
-            if (!TryFindParsedOption(parsedOptions, optName, out var parsedOption))
+            if (!TryFindParsedOption(parsedOptions, arg.CommandOption, out var parsedOption))
                 return [];
 
-            if (!double.TryParse(parsedOption!.ParsedArgs.First(), NumberStyles.Float, CultureInfo.InvariantCulture, out var doubleArg))
-                return [new OptionRequirementError(
-                    $"Invalid argument value: {parsedOption.ParsedName} {parsedOption.ParsedArgs.First()}")];
-
-            return doubleArg <= maxValue
+            return arg.Value! <= maxValue
                 ? []
-                : [new OptionRequirementError(ComposeSentence(parsedOption.ParsedName))];
+                : [new OptionRequirementError(ComposeSentence(parsedOption!.ParsedName))];
         }
 
         // Helpers.
         private string ComposeSentence(string optName) =>
-            string.Create(CultureInfo.InvariantCulture, $"{optName} has max value {maxValue}.");
+            string.Create(CultureInfo.InvariantCulture, $"{NameArg(arg, optName)} has max value {maxValue}.");
     }
 }

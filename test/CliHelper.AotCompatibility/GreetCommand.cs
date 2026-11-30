@@ -26,9 +26,9 @@ namespace Etherna.CliHelper.AotCompatibility
         // Protected methods.
         protected override Task ExecuteAsync(string[] commandArgs)
         {
-            var greeting = $"Hello {Options.Name}!";
-            for (var i = 0; i < Options.Times; i++)
-                IoService.WriteLine(Options.Style == GreetStyle.Loud ? greeting.ToUpperInvariant() : greeting);
+            var greeting = $"Hello {Options.Name.Value}{Options.Mark.Value}";
+            for (var i = 0; i < Options.Times.Value; i++)
+                IoService.WriteLine(Options.Style.Value == GreetStyle.Loud ? greeting.ToUpperInvariant() : greeting);
             return Task.CompletedTask;
         }
     }

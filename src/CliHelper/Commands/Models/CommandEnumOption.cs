@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Runtime.CompilerServices;
 
 namespace Etherna.CliHelper.Commands.Models
 {
@@ -25,17 +26,30 @@ namespace Etherna.CliHelper.Commands.Models
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
     /// <param name="longName">The long name, like <c>--name</c></param>
     /// <param name="description">The description of the option, in the help</param>
-    /// <param name="onFound">Invoked with the arg converted, when the option is found in the args</param>
+    /// <param name="defaultValue">The value when the option is not found in the args</param>
+    /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>
+    /// <param name="declarationLine">The line declaring the option, set by the compiler</param>
     public sealed class CommandEnumOption<TEnum>(
         string? shortName,
         string longName,
         string description,
-        Action<TEnum> onFound)
-        : CommandOption(
-            shortName,
-            longName,
-            description,
-            [typeof(TEnum)],
-            (args, converter) => onFound(converter.ConvertEnum<TEnum>(args[0])))
-        where TEnum : struct, Enum;
+        TEnum defaultValue = default,
+        [CallerFilePath] string declarationFilePath = "",
+        [CallerLineNumber] int declarationLine = 0)
+        : CommandOption(shortName, longName, description, [typeof(TEnum)], declarationFilePath, declarationLine),
+            ICommandOptionArg<TEnum>
+        where TEnum : struct, Enum
+    {
+        // Properties.
+        /// <summary>
+        /// The arg converted, when the option is found in the args, otherwise the default value.
+        /// </summary>
+        public TEnum Value { get; private set; } = defaultValue;
+        CommandOption ICommandOptionArg<TEnum>.CommandOption => this;
+        int ICommandOptionArg<TEnum>.Position => 1;
+
+        // Protected helpers.
+        private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
+            Value = converter.ConvertEnum<TEnum>(args[0]);
+    }
 }

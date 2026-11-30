@@ -20,20 +20,14 @@ namespace Etherna.CliHelper.AotCompatibility
 {
     internal sealed class RepeatCommandArguments : CommandArgumentsBase
     {
-        // Fields.
-        private readonly List<string> words = [];
-
         // Properties.
-        public override IEnumerable<CommandArgument> Definitions =>
-        [
-            new CommandArgument<int>("TIMES", "How many times to repeat", v => Times = v),
-            new CommandArgument<string>("WORD", "Words to repeat", words.Add, isVariadic: true)
-        ];
+        //arguments, in the order they take the args
+        public CommandArgument<int> Times { get; } = new("TIMES", "How many times to repeat");
+        public CommandArgument<string> Words { get; } = new("WORD", "Words to repeat", isVariadic: true);
+
         public override IEnumerable<ArgumentRequirementBase> Requirements =>
         [
-            new MinValueArgumentRequirement("TIMES", 1)
+            new MinValueArgumentRequirement<int>(Times, 1)
         ];
-        public int Times { get; private set; }
-        public IReadOnlyList<string> Words => words;
     }
 }
