@@ -17,11 +17,15 @@ using System;
 namespace Etherna.CliHelper.Services
 {
     /// <summary>
-    /// The <see cref="IIoService"/> on the system console. Errors are written to the standard output, in dark red.
+    /// The <see cref="IIoService"/> on the system console. The output is written to the standard output, and the
+    /// errors to the standard error, so a redirected or piped output carries no error. The errors are in dark red
+    /// on a terminal, while the standard output is not redirected: the console sets its colors through it.
     /// </summary>
     public class ConsoleIoService : IIoService
     {
         // Consts.
+        // .NET sets the console colors writing on the standard output, and only while it isn't redirected: with
+        // the output redirected, the errors still reach the terminal through the standard error, uncolored.
         private const ConsoleColor ErrorForegroundColor = ConsoleColor.DarkRed;
         
         // Methods.
@@ -38,7 +42,7 @@ namespace Etherna.CliHelper.Services
         public void WriteError(string value)
         {
             Console.ForegroundColor = ErrorForegroundColor;
-            Console.Write(value);
+            Console.Error.Write(value);
             Console.ResetColor();
         }
 
@@ -46,7 +50,7 @@ namespace Etherna.CliHelper.Services
         public void WriteErrorLine(string value)
         {
             Console.ForegroundColor = ErrorForegroundColor;
-            Console.WriteLine(value);
+            Console.Error.WriteLine(value);
             Console.ResetColor();
         }
 

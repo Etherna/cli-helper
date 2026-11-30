@@ -62,7 +62,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
   hand-written help text.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
-  the console by `ConsoleIoService`, so a test can capture what they print.
+  the console by `ConsoleIoService`, so a test can capture what they print. The errors go to the standard
+  error, so a redirected or piped output carries only the data.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
   by publishing a native probe application and running it.
 
@@ -383,8 +384,10 @@ A mistake of the user throws `ArgumentException`, with a message meant for the u
 or option, a duplicated option, missing or not convertible option args, a missing, unexpected or not
 convertible argument, a violated requirement. The message starts with the path of the commands read from
 the args, like `tool clock: 'tomorrow' is not a valid command.`. The violated requirements, all of them,
-are written through `IIoService.WriteError` before it. A mistake of the application, like two commands of a path defining the
-same option name, throws `InvalidOperationException` instead.
+are written through `IIoService.WriteError` before it, which `ConsoleIoService` writes on the standard
+error, like the errors the program writes with `WriteErrorLine`: `tool greet --times 0 > out.txt` leaves
+`out.txt` empty and shows them on the terminal. A mistake of the application, like two commands of a path
+defining the same option name, throws `InvalidOperationException` instead.
 
 ```text
 $ tool
