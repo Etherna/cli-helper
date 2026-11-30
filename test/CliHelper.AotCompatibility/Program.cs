@@ -111,7 +111,7 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
 
             (_, exception) = await RunAsync("greet", "--name", "aot", "--mark", "x").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "'x' is not a punctuation mark." })
+            if (exception is not ArgumentException { Message: "root greet: 'x' is not a punctuation mark." })
                 throw new InvalidOperationException("An option arg the application can't convert was accepted.", exception);
 
             return "converted an option arg by the application, and rejected one it can't convert";

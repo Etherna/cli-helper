@@ -17,9 +17,9 @@ using System;
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// Converts the args of an option found in the args to their types, with <see cref="ValueConverter"/>. An arg
-    /// that can't be converted is a mistake of the user, reported with the name of the option as found in the
-    /// args.
+    /// Converts the args of an option found in the args to their types, with <see cref="ValueConverter"/> or with
+    /// a conversion of the application. An arg that can't be converted is a mistake of the user, reported after
+    /// the commands path.
     /// </summary>
     /// <param name="optName">The name of the option, as found in the args</param>
     /// <param name="errorPrefix">The start of the error messages: the commands path and a colon, or empty when
@@ -44,6 +44,23 @@ namespace Etherna.CliHelper.Commands.Models
             ValueConverter.TryConvertEnum<TEnum>(arg, out var convertedArg)
                 ? convertedArg
                 : throw NotConvertible(arg, typeof(TEnum));
+
+        /// <summary>
+        /// Convert an arg with a conversion of the application, which reports the arg it can't convert.
+        /// </summary>
+        /// <exception cref="ArgumentException">The arg can't be converted. The message is the one of the
+        /// conversion, after the commands path</exception>
+        public TArg ConvertWith<TArg>(string arg, Func<string, TArg> convert)
+        {
+            try
+            {
+                return convert(arg);
+            }
+            catch (ArgumentException e)
+            {
+                throw new ArgumentException(errorPrefix + e.Message, e);
+            }
+        }
 
         // Helpers.
         private ArgumentException NotConvertible(string arg, Type argType) =>

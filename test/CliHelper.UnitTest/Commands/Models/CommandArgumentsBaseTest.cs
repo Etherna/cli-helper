@@ -496,7 +496,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "numbers", "1", "1", "1,5" }, "root numbers: '1,5' is not a valid half for H.")]
         [InlineData(new[] { "paint", "7" }, "root paint: '7' is not a valid color for COLOR.")]          //a number the enum doesn't define
         [InlineData(new[] { "paint", "purple" }, "root paint: 'purple' is not a valid color for COLOR.")]
-        [InlineData(new[] { "delay", "soon" }, "'soon' is not a number of seconds.")]                    //by the conversion of the application
+        [InlineData(new[] { "delay", "soon" }, "root delay: 'soon' is not a number of seconds.")]         //by the conversion of the application
         public async Task RunAsyncRejectsInvalidArgumentsBeforeExecutingTheCommand(string[] args, string expectedMessage)
         {
             // Action.

@@ -17,6 +17,7 @@ using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Xunit;
@@ -27,7 +28,7 @@ namespace Etherna.CliHelper.Commands.Models
     {
         // Internal classes.
         // The command tree:
-        //   root      -k/--api-key string, -i/--ignore-update, --retries int (min 1)
+        //   root      -k/--api-key string converted by the application, -i/--ignore-update, --retries int (min 1)
         //   ├── resource    aliases res, r
         //   │   ├── fund    -p/--pin, -t/--traffic (one required), RESOURCE_ID
         //   │   └── list    alias ls, -a/--all, -h/--hidden
@@ -176,7 +177,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class RootCommandOptions : CommandOptionsBase
         {
-            public CommandOption<string> ApiKey { get; } = new("-k", "--api-key", "Api key");
+            public CommandConvertedOption<string> ApiKey { get; } = new("-k", "--api-key", "Api key", ParseApiKey);
             public CommandOption IgnoreUpdate { get; } = new("-i", "--ignore-update", "Ignore updates");
             public CommandOption<int> Retries { get; } = new(null, "--retries", "Retries", defaultValue: 1);
 
@@ -184,6 +185,11 @@ namespace Etherna.CliHelper.Commands.Models
             [
                 new MinValueOptionRequirement<int>(Retries, 1)
             ];
+
+            private static string ParseApiKey(string arg) =>
+                arg.Length != 0 && !arg.Any(char.IsWhiteSpace)
+                    ? arg
+                    : throw new ArgumentException($"'{arg}' is not an api key.");
         }
 
         private sealed record RunResult(
@@ -469,6 +475,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "-i", "resource", "fund", "-i", "-p", "RES_ID" }, "root resource fund: option -i is duplicate.")]
         [InlineData(new[] { "-i", "resource", "fund", "--ignore-update", "-p", "RES_ID" }, "root resource fund: option --ignore-update is duplicate.")]
         [InlineData(new[] { "--retries", "x", "resource", "fund", "-p", "RES_ID" }, "root: 'x' is not a valid int32 for --retries.")]
+        [InlineData(new[] { "resource", "fund", "-k", "my key", "-p", "RES_ID" }, "root resource fund: 'my key' is not an api key.")] //by the conversion of the application
         public async Task RunAsyncRejectsInvalidOptionsBeforeExecutingAnyCommand(string[] args, string expectedMessage)
         {
             // Action.
