@@ -21,7 +21,7 @@ namespace Etherna.CliHelper.Commands.Models
     /// The definition of an option of a command requiring an arg the application converts, to a type with no
     /// <see cref="IParsable{TSelf}"/> implementation or with a conversion of its own. The conversion runs while
     /// the args are parsed, before any command is executed: an <see cref="ArgumentException"/> it throws for an
-    /// arg it can't convert reaches the user like the errors of the library.
+    /// arg it can't convert reaches the user like the errors of the library, after the commands path.
     /// </summary>
     /// <typeparam name="TValue">The type of the converted arg</typeparam>
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
@@ -53,6 +53,6 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
-            Value = convert(args[0]);
+            Value = converter.ConvertWith(args[0], convert);
     }
 }

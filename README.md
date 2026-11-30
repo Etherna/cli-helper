@@ -22,6 +22,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Define the commands](#define-the-commands)
   - [Options and requirements](#options-and-requirements)
   - [Arguments and their requirements](#arguments-and-their-requirements)
+  - [Paths given by the user](#paths-given-by-the-user)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
   - [Read root options before building the container](#read-root-options-before-building-the-container)
 - [Supported frameworks](#supported-frameworks)
@@ -54,6 +55,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Typed arguments** — the args after the options are declared like the options, with names, types and
   numeric bounds: `CommandArgument<int>` hands over an `int`, an argument can be optional or take all the
   remaining args, and a missing, unexpected or invalid argument is reported before any command runs.
+- **Paths given by the user** — `PathResolver.Resolve` resolves a path to a full one, expanding a leading
+  `~` to the home directory, which a shell leaves to the application in a quoted path: as the conversion of
+  an option or an argument, the command finds the path already resolved.
 - **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
   hand-written help text.
@@ -167,9 +171,9 @@ an optional short name, a long name and a description:
 An arg that can't be converted throws `ArgumentException`, like
 `tool greet: 'two' is not a valid int32 for --times.`. The function of a `CommandConvertedOption<T>` throws
 `ArgumentException` itself for a value it can't convert: it reaches the user like the errors of the library,
-while the args are parsed and before any command runs. An option property creating a new option on every
-read, or two options declared on the same line, which leaves their order unknown, throw
-`InvalidOperationException`.
+its message after the commands path, while the args are parsed and before any command runs. An option
+property creating a new option on every read, or two options declared on the same line, which leaves their
+order unknown, throw `InvalidOperationException`.
 
 The requirements reference the options they are about, so the compiler checks them:
 `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
@@ -310,6 +314,33 @@ Argument requirements:
 
 Run 'tool clock later -h' or 'tool clock later --help' to print help.
 ```
+
+### Paths given by the user
+
+A shell expands a leading `~` to the home directory only at the start of an unquoted word: a quoted path
+(`"~/my notes.txt"`) or an arg attached to its option (`-o~/notes.txt`) reaches the application with the
+tilde, which .NET reads as a directory named `~` in the current one. `PathResolver.Resolve` resolves a path
+given by the user to a full path: `~` alone, or followed by a directory separator, is the home directory,
+and a relative path starts from the current directory, while `~user` and the other names starting with a
+tilde are left as they are. As the conversion of a `CommandConvertedOption<string>` or of a
+`CommandConvertedArgument<string>`, it resolves the path while the args are parsed, reporting an invalid
+one before any command runs.
+
+```csharp
+using Etherna.CliHelper;
+using Etherna.CliHelper.Commands.Models;
+
+public sealed class ExportCommandOptions : CommandOptionsBase
+{
+    public CommandConvertedOption<string> Output { get; } =
+        new("-o", "--output", "File to write", PathResolver.Resolve);
+}
+```
+
+For a user whose home is `/home/ada`, `-o "~/my notes.txt"` gives `/home/ada/my notes.txt` in
+`Options.Output.Value`, and `-o ""` is reported as `'' is not a valid path.`, after the commands path. A
+path read from the user in another way, like `IoService.ReadLine()`, is resolved by calling
+`PathResolver.Resolve` on it.
 
 ### Register the command tree and run it
 
@@ -478,7 +509,7 @@ Coding conventions and architecture notes live in [AGENTS.md](https://github.com
 
 ```
 src/
-  CliHelper                    the library: commands, options, arguments, requirements, io service
+  CliHelper                    the library: commands, options, arguments, requirements, io service, paths
 test/
   CliHelper.UnitTest           xUnit + Moq unit tests
   CliHelper.AotCompatibility   Native AOT probe, published and run by CI
