@@ -22,7 +22,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Define the commands](#define-the-commands)
   - [Options and requirements](#options-and-requirements)
   - [Arguments and their requirements](#arguments-and-their-requirements)
-  - [Paths given by the user](#paths-given-by-the-user)
+  - [Paths read outside of a shell](#paths-read-outside-of-a-shell)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
   - [Read root options before building the container](#read-root-options-before-building-the-container)
 - [Supported frameworks](#supported-frameworks)
@@ -55,9 +55,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Typed arguments** — the args after the options are declared like the options, with names, types and
   numeric bounds: `CommandArgument<int>` hands over an `int`, an argument can be optional or take all the
   remaining args, and a missing, unexpected or invalid argument is reported before any command runs.
-- **Paths given by the user** — `PathResolver.Resolve` resolves a path to a full one, expanding a leading
-  `~` to the home directory, which a shell leaves to the application in a quoted path: as the conversion of
-  an option or an argument, the command finds the path already resolved.
+- **Paths read outside of a shell** — `PathResolver.Resolve` resolves a path to a full one, expanding a
+  leading `~` to the home directory: for the paths no shell has expanded, like the ones read from a
+  configuration file, an environment variable or a prompt. The args are left as the shell gives them.
 - **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
   hand-written help text.
@@ -316,32 +316,33 @@ Argument requirements:
 Run 'tool clock later -h' or 'tool clock later --help' to print help.
 ```
 
-### Paths given by the user
+### Paths read outside of a shell
 
-A shell expands a leading `~` to the home directory only at the start of an unquoted word: a quoted path
-(`"~/my notes.txt"`) or an arg attached to its option (`-o~/notes.txt`) reaches the application with the
-tilde, which .NET reads as a directory named `~` in the current one. `PathResolver.Resolve` resolves a path
-given by the user to a full path: `~` alone, or followed by a directory separator, is the home directory,
-and a relative path starts from the current directory, while `~user` and the other names starting with a
-tilde are left as they are. As the conversion of a `CommandConvertedOption<string>` or of a
-`CommandConvertedArgument<string>`, it resolves the path while the args are parsed, reporting an invalid
-one before any command runs.
+A shell expands a leading `~` to the home directory before the application starts, so a path in the args
+needs nothing: `tool export -o ~/notes.txt` receives the full path. A path that never passes through a
+shell keeps its tilde, which .NET reads as a directory named `~` in the current one: a value of a
+configuration file, an environment variable, an answer to a prompt. `PathResolver.Resolve` resolves such a
+path to a full one: `~` alone, or followed by a directory separator, is the home directory, and a relative
+path starts from the current directory, while `~user` and the other names starting with a tilde are left
+as they are. An invalid path throws `ArgumentException`, with a message meant for the user.
 
 ```csharp
 using Etherna.CliHelper;
-using Etherna.CliHelper.Commands.Models;
+using System;
 
-public sealed class ExportCommandOptions : CommandOptionsBase
-{
-    public CommandConvertedOption<string> Output { get; } =
-        new("-o", "--output", "File to write", PathResolver.Resolve);
-}
+// A directory read from the environment, where no shell expands the tilde.
+var cacheDirectory = PathResolver.Resolve(
+    Environment.GetEnvironmentVariable("TOOL_CACHE_DIR") ?? "~/.cache/tool");
 ```
 
-For a user whose home is `/home/ada`, `-o "~/my notes.txt"` gives `/home/ada/my notes.txt` in
-`Options.Output.Value`, and `-o ""` is reported as `'' is not a valid path.`, after the commands path. A
-path read from the user in another way, like `IoService.ReadLine()`, is resolved by calling
-`PathResolver.Resolve` on it.
+For a user whose home is `/home/ada`, the default gives `/home/ada/.cache/tool`, and an empty value is
+reported as `'' is not a valid path.`. A path asked to the user with `IoService.ReadLine()` is resolved the
+same way.
+
+Don't use it as the conversion of an option or of an argument. A shell leaves the tilde in a quoted path
+(`"~/notes.txt"`) and in a word that doesn't start with it (`--output=~/notes.txt`), and `ls`, `cp` and
+every other tool then read a directory called `~`: an application expanding it would read the same args
+differently from them.
 
 ### Register the command tree and run it
 

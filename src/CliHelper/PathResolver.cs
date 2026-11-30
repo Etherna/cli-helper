@@ -18,19 +18,21 @@ using System.IO;
 namespace Etherna.CliHelper
 {
     /// <summary>
-    /// Resolves the paths given by the user, expanding a leading <c>~</c> to the home directory. A shell expands
-    /// it only at the start of an unquoted word, so a quoted path (<c>"~/my files"</c>) or an arg attached to its
-    /// option (<c>-o~/out</c>) reaches the application with the tilde, which .NET would read as a directory named
-    /// <c>~</c> in the current one.
+    /// Resolves the paths that reach the application without passing through a shell, like a value of a
+    /// configuration file, an environment variable or an answer to a prompt, expanding a leading <c>~</c> to the
+    /// home directory: .NET would read it as a directory named <c>~</c> in the current one.
     /// </summary>
+    /// <remarks>
+    /// Not for the args: a shell expands the tilde of an unquoted path before the application starts. Where it
+    /// leaves it, in a quoted path (<c>"~/my files"</c>) or in a word that doesn't start with it
+    /// (<c>-o~/out</c>), every other tool reads a directory called <c>~</c>.
+    /// </remarks>
     public static class PathResolver
     {
         // Methods.
         /// <summary>
-        /// Resolve a path given by the user to a full path. <c>~</c> alone, or followed by a directory separator,
-        /// is the home directory of the user; a relative path starts from the current directory. It can be the
-        /// conversion of a <see cref="Commands.Models.CommandConvertedOption{TValue}"/> or of a
-        /// <see cref="Commands.Models.CommandConvertedArgument{TValue}"/> of strings.
+        /// Resolve a path to a full path. <c>~</c> alone, or followed by a directory separator, is the home
+        /// directory of the user; a relative path starts from the current directory.
         /// </summary>
         /// <remarks>
         /// The other names starting with a tilde, like <c>~user</c> or <c>~$report.docx</c>, are not expanded:
