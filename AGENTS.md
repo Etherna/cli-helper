@@ -4,7 +4,7 @@ Cli Helper is a **.NET library** to build command line applications: a tree of c
 
 ## Build, run, test
 
-The library multi-targets **net8.0, net9.0 and net10.0**; the test and AOT probe projects target **net10.0 only**. There is no `Directory.Build.props`: every `.csproj` carries its own property block. The library sets `TreatWarningsAsErrors=true`, `AnalysisMode=AllEnabledByDefault`, `Nullable=enable`, `EnableNETAnalyzers=true` and `IsAotCompatible=true` — warnings break the build, on every target framework.
+The library multi-targets **net8.0, net9.0 and net10.0**; the test and AOT probe projects target **net10.0 only**. The root `Directory.Build.props` holds only the path of the GitVersion version file (below): every `.csproj` carries its own property block. The library sets `TreatWarningsAsErrors=true`, `AnalysisMode=AllEnabledByDefault`, `Nullable=enable`, `EnableNETAnalyzers=true` and `IsAotCompatible=true` — warnings break the build, on every target framework.
 
 ```bash
 dotnet restore CliHelper.sln
@@ -22,11 +22,11 @@ The library is **Native AOT / trim compatible** (`IsAotCompatible=true`). A norm
 
 There is nothing to run: build, test and the AOT probe are the verification steps.
 
-Versioning is automatic via **GitVersion** (`GitVersion.MsBuild`, default configuration), plus SourceLink. CI (`.github/workflows/`):
+Versioning is automatic via **GitVersion** (`GitVersion.MsBuild`, default configuration), plus SourceLink. Every build instance of the library, the outer build and one per target framework, runs GitVersion and reads back the version file it writes, and the inner builds run in parallel: with the default path, one per project, a build can read the file while another is rewriting it, and fails on an empty file. `Directory.Build.props` gives every instance its own file, `obj/gitversion.<target framework>.json`. The override stays in props, imported before the ones of the package, which freeze the arguments of the tool with the value they find, and it can't use `$(BaseIntermediateOutputPath)`, still undefined there. CI (`.github/workflows/`):
 
 - `aot-compatibility.yml` runs the AOT publish and the probe binary on every pull request and on pushes to `main`, and is called by both deploy workflows, which block on it. It is the only pull request check: the unit tests run in CI only in the deploys, so run the suite locally before opening a PR, and read the run of the base branch after the merge.
-- `nuget-unstable-deploy.yml`: pushes to `dev`, `hotfix/**` and `release/**` build, test, pack and push unstable packages to nuget.etherna.io (https://nuget.etherna.io/v3/index.json, Etherna's own NuGet server).
-- `nuget-stable-deploy.yml`: tags `v*.*.*` build, test, pack and push stable packages to nuget.org. The push carries no stored key: it authenticates with the trusted publishing of nuget.org, where the job asks GitHub for an OIDC token (`permissions: id-token: write`) and `NuGet/login` exchanges it, right before the push, for an API key that lives one hour. The nuget.org policy is bound to the workflow **file name**: renaming the file, or moving the push into another workflow, stops the publish until the policy is updated.
+- `nuget-unstable-deploy.yml`: pushes to `dev`, `hotfix/**` and `release/**` build, test and pack, the test and the pack reusing the build (`--no-build`), and push unstable packages to nuget.etherna.io (https://nuget.etherna.io/v3/index.json, Etherna's own NuGet server).
+- `nuget-stable-deploy.yml`: tags `v*.*.*` build, test and pack the same way, and push stable packages to nuget.org. The push carries no stored key: it authenticates with the trusted publishing of nuget.org, where the job asks GitHub for an OIDC token (`permissions: id-token: write`) and `NuGet/login` exchanges it, right before the push, for an API key that lives one hour. The nuget.org policy is bound to the workflow **file name**: renaming the file, or moving the push into another workflow, stops the publish until the policy is updated.
 
 ## Architecture
 
