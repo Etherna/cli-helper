@@ -18,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Commands
 {
@@ -45,6 +46,21 @@ namespace Etherna.CliHelper.Commands
             return (CommandBase)serviceProvider.GetRequiredService(commandType);
         }
         
+        public async Task ExecuteAsync(ParsedCommandLine commandLine)
+        {
+            ArgumentNullException.ThrowIfNull(commandLine);
+
+            if (commandLine.IsHelpRequested)
+            {
+                IoService.Write(CommandHelpWriter.Write(commandLine.Commands[^1].CommandMap));
+                return;
+            }
+
+            await CreateCommand(commandLine.Commands[0].CommandMap.CommandType)
+                .ExecutePathAsync(commandLine)
+                .ConfigureAwait(false);
+        }
+
         public IEnumerable<Type> GetCommandPathTypes(Type commandType)
         {
             ArgumentNullException.ThrowIfNull(commandType);

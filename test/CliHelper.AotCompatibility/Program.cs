@@ -13,8 +13,10 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands;
+using Etherna.CliHelper.Commands.Models;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -24,9 +26,11 @@ namespace Etherna.CliHelper.AotCompatibility
     // This entry point additionally proves, at runtime, that the AOT-sensitive paths work once compiled
     // ahead-of-time: the container building the io service and every command by reflection over their
     // constructors (dependencies included), command names derived from the command type names, command
-    // aliases read from the attributes of the command types, the definitions of the options and of the
-    // arguments read from the public properties of their classes, in the order of their declarations, and
-    // option args and command arguments converted to the types of their definitions, or by the application.
+    // aliases and descriptions read from the attributes of the command types, the arguments and the options
+    // a command type declares created through its base class with no instance of the command, their
+    // definitions read from the public properties of their classes, in the order of their declarations,
+    // option args and command arguments converted to the types of their definitions, or by the application,
+    // and the args parsed before the container is built, to configure a service a command depends on.
     internal static class Program
     {
         // Methods.
@@ -45,7 +49,10 @@ namespace Etherna.CliHelper.AotCompatibility
                 await CheckAsync("arguments", VerifyArgumentsAsync).ConfigureAwait(false) +
                 await CheckAsync("arguments-help", VerifyArgumentsHelpAsync).ConfigureAwait(false) +
                 await CheckAsync("argument-errors", VerifyArgumentErrorsAsync).ConfigureAwait(false) +
-                await CheckAsync("invalid-command", VerifyInvalidCommandAsync).ConfigureAwait(false);
+                await CheckAsync("invalid-command", VerifyInvalidCommandAsync).ConfigureAwait(false) +
+                await CheckAsync("parsed-command-line", VerifyParsedCommandLineAsync).ConfigureAwait(false) +
+                await CheckAsync("parsed-help", VerifyParsedHelpAsync).ConfigureAwait(false) +
+                await CheckAsync("generic-registration", VerifyGenericRegistrationAsync).ConfigureAwait(false);
 
             Console.WriteLine(failures == 0 ? "AOT smoke test PASSED" : $"AOT smoke test FAILED ({failures})");
             return failures;
@@ -131,6 +138,16 @@ namespace Etherna.CliHelper.AotCompatibility
             return "converted an enum option arg by its name, and rejected a number not defined";
         }
 
+        private static async Task<string> VerifyGenericRegistrationAsync()
+        {
+            var (io, exception) = await RunAloneAsync<GreetCommand>("--name", "aot").ConfigureAwait(false);
+            ThrowIfFailed(exception);
+            if (io.Output != $"Hello aot!{Environment.NewLine}")
+                throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
+
+            return "read what a command declares through a type parameter of the application";
+        }
+
         private static async Task<string> VerifyInvalidCommandAsync()
         {
             var (_, exception) = await RunAsync("unknown").ConfigureAwait(false);
@@ -189,6 +206,45 @@ namespace Etherna.CliHelper.AotCompatibility
             return "printed options help, in the order of their declarations, with arguments and requirements";
         }
 
+        private static async Task<string> VerifyParsedCommandLineAsync()
+        {
+            // Parse the args with no container, and configure a service from the option of a command.
+            var services = new ServiceCollection();
+            var commandLine = AddCommandTree(services)
+                .Parse<RootCommand>(["stamp", "print", "-m", "#", "hello"], new CapturingIoService());
+            services.AddSingleton(new StampInk(commandLine.GetOptions<StampCommandOptions>().Mark.Value!));
+
+            await using var provider = services.BuildServiceProvider();
+            var commandManager = provider.GetRequiredService<ICommandManager>();
+            await commandManager.ExecuteAsync(commandLine).ConfigureAwait(false);
+
+            var output = ((CapturingIoService)commandManager.IoService).Output;
+            if (output != $"# hello #{Environment.NewLine}")
+                throw new InvalidOperationException($"Unexpected output \"{output}\".");
+
+            return "parsed the args before the container, configured a service from them, and executed the path";
+        }
+
+        private static async Task<string> VerifyParsedHelpAsync()
+        {
+            // The ink the print command depends on is not registered: creating the command would fail.
+            var services = new ServiceCollection();
+            var commandLine = AddCommandTree(services)
+                .Parse<RootCommand>(["stamp", "print", "--help"], new CapturingIoService());
+
+            await using var provider = services.BuildServiceProvider();
+            var commandManager = provider.GetRequiredService<ICommandManager>();
+            await commandManager.ExecuteAsync(commandLine).ConfigureAwait(false);
+
+            var output = ((CapturingIoService)commandManager.IoService).Output;
+            Require(output, "Print a stamped text");
+            Require(output, "Usage:  root stamp print [OPTIONS] TEXT");
+            Require(output, "  TEXT string    Text to print");
+            Require(output, "Options of root stamp:");
+
+            return "printed the help of a command from its type, without creating it";
+        }
+
         private static async Task<string> VerifyRootHelpAsync()
         {
             var (io, exception) = await RunAsync().ConfigureAwait(false);
@@ -197,6 +253,7 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(io.Output, "Usage:  root COMMAND");
             Require(io.Output, "  greet    Greet someone");
             Require(io.Output, "  tools    Group of tools");
+            Require(io.Output, "  stamp    Stamp texts");
             Require(io.Output, "Run 'root COMMAND -h'");
 
             return "printed root help, listing the sub commands";
@@ -215,6 +272,29 @@ namespace Etherna.CliHelper.AotCompatibility
         }
 
         // Helpers.
+        // The command tree:
+        //   root
+        //   ├── greet   (options, with requirements)
+        //   ├── tools
+        //   │   ├── echo     (alias say, constructor dependency resolved by the container)
+        //   │   └── repeat   (arguments only, converted and verified)
+        //   └── stamp   (options only)
+        //       └── print    (arguments only, built with a service configured from the args)
+        // None of these types is ever instantiated directly: the library creates them by reflection
+        // over their constructors, the path that breaks first when trimming removes metadata.
+        private static ICommandManagerConfiguration AddCommandTree(ServiceCollection services)
+        {
+            services.AddSingleton<EchoFormatter>();
+            return services.AddCliHelper<CapturingIoService>()
+                .AddCommand<RootCommand>(root => root
+                    .AddCommand<GreetCommand>()
+                    .AddCommand<ToolsCommand>(tools => tools
+                        .AddCommand<EchoCommand>()
+                        .AddCommand<RepeatCommand>())
+                    .AddCommand<StampCommand>(stamp => stamp
+                        .AddCommand<PrintCommand>()));
+        }
+
         private static async Task<int> CheckAsync(string name, Func<Task<string>> check)
         {
             try
@@ -236,33 +316,41 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Missing \"{expected}\" in:{Environment.NewLine}{text}");
         }
 
+        // Runs a command alone, registered as the root of its own tree through a type parameter: what it
+        // declares is read from the type the application gives, not from one the library names.
+        private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAloneAsync<
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(
+            params string[] args)
+            where TCommand : CommandBase
+        {
+            var services = new ServiceCollection();
+            services.AddCliHelper<CapturingIoService>()
+                .AddCommand<TCommand>();
+
+            return await RunAsync<TCommand>(services, args).ConfigureAwait(false);
+        }
+
         // Runs the root command on a fresh container, so every check starts with an empty io.
-        // The command tree:
-        //   root
-        //   ├── greet   (options, with requirements)
-        //   └── tools
-        //       ├── echo     (alias say, constructor dependency resolved by the container)
-        //       └── repeat   (arguments only, converted and verified)
-        // None of these types is ever instantiated directly: the library creates them by reflection
-        // over their constructors, the path that breaks first when trimming removes metadata.
         private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAsync(params string[] args)
         {
             var services = new ServiceCollection();
-            services.AddSingleton<EchoFormatter>();
-            services.AddCliHelper<CapturingIoService>()
-                .AddCommand<RootCommand>(root => root
-                    .AddCommand<GreetCommand>()
-                    .AddCommand<ToolsCommand>(tools => tools
-                        .AddCommand<EchoCommand>()
-                        .AddCommand<RepeatCommand>()));
+            AddCommandTree(services);
 
+            return await RunAsync<RootCommand>(services, args).ConfigureAwait(false);
+        }
+
+        private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAsync<TCommand>(
+            ServiceCollection services,
+            string[] args)
+            where TCommand : CommandBase
+        {
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();
             var io = (CapturingIoService)commandManager.IoService;
 
             try
             {
-                await commandManager.CreateCommand<RootCommand>().RunAsync(args).ConfigureAwait(false);
+                await commandManager.CreateCommand<TCommand>().RunAsync(args).ConfigureAwait(false);
                 return (io, null);
             }
             catch (ArgumentException ex)

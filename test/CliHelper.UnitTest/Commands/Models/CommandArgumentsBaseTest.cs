@@ -39,7 +39,7 @@ namespace Etherna.CliHelper.Commands.Models
         //   ├── late      [NAME], ID, required after an optional argument
         //   ├── greedy    WORDS..., NAME, variadic before the last argument
         //   ├── foreign   VALUE string, a requirement on an argument of another instance
-        //   └── fresh     VALUE string, arguments returning a new instance on every read
+        //   └── report    -v/--verbose, FORMAT string, with a help extended by its arguments and its options
         private sealed class CapturingIoService : IIoService
         {
             private readonly StringBuilder error = new();
@@ -58,11 +58,9 @@ namespace Etherna.CliHelper.Commands.Models
 
         public enum Color { Red, Green, Blue }
 
-        private sealed class DelayCommand(ExecutionRecorder recorder) : CommandBase
+        [CommandDescription("Wait some time")]
+        private sealed class DelayCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<DelayCommandArguments>
         {
-            public override DelayCommandArguments Arguments { get; } = new();
-            public override string Description => "Wait some time";
-
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
@@ -95,11 +93,8 @@ namespace Etherna.CliHelper.Commands.Models
             public IReadOnlyList<double>? Weights { get; set; }
         }
 
-        private sealed class ForeignCommand : CommandBase
-        {
-            public override ForeignCommandArguments Arguments { get; } = new();
-            public override string Description => "Require a value of an argument of another instance";
-        }
+        [CommandDescription("Require a value of an argument of another instance")]
+        private sealed class ForeignCommand : CommandWithArgumentsBase<ForeignCommandArguments>;
 
         private sealed class ForeignCommandArguments : CommandArgumentsBase
         {
@@ -113,22 +108,9 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
-        private sealed class FreshCommand : CommandBase
+        [CommandDescription("Get a resource")]
+        private sealed class GetCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<GetCommandArguments>
         {
-            public override FreshCommandArguments Arguments => new();
-            public override string Description => "Return new arguments on every read";
-        }
-
-        private sealed class FreshCommandArguments : CommandArgumentsBase
-        {
-            public CommandArgument<string> Value { get; } = new("VALUE", "Value");
-        }
-
-        private sealed class GetCommand(ExecutionRecorder recorder) : CommandBase
-        {
-            public override GetCommandArguments Arguments { get; } = new();
-            public override string Description => "Get a resource";
-
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
@@ -145,11 +127,8 @@ namespace Etherna.CliHelper.Commands.Models
                 new("OUTPUT_DIR", "Directory to save it in", isOptional: true, defaultValue: ".");
         }
 
-        private sealed class GreedyCommand : CommandBase
-        {
-            public override GreedyCommandArguments Arguments { get; } = new();
-            public override string Description => "Define a variadic argument before the last one";
-        }
+        [CommandDescription("Define a variadic argument before the last one")]
+        private sealed class GreedyCommand : CommandWithArgumentsBase<GreedyCommandArguments>;
 
         private sealed class GreedyCommandArguments : CommandArgumentsBase
         {
@@ -157,11 +136,8 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandArgument<string> Name { get; } = new("NAME", "Name");
         }
 
-        private sealed class LateCommand : CommandBase
-        {
-            public override LateCommandArguments Arguments { get; } = new();
-            public override string Description => "Define a required argument after an optional one";
-        }
+        [CommandDescription("Define a required argument after an optional one")]
+        private sealed class LateCommand : CommandWithArgumentsBase<LateCommandArguments>;
 
         private sealed class LateCommandArguments : CommandArgumentsBase
         {
@@ -169,11 +145,8 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandArgument<int> Id { get; } = new("ID", "Id");
         }
 
-        private sealed class NumbersCommand : CommandBase
-        {
-            public override NumbersCommandArguments Arguments { get; } = new();
-            public override string Description => "Take a number of each floating point type but double";
-        }
+        [CommandDescription("Take a number of each floating point type but double")]
+        private sealed class NumbersCommand : CommandWithArgumentsBase<NumbersCommandArguments>;
 
         private sealed class NumbersCommandArguments : CommandArgumentsBase
         {
@@ -187,11 +160,9 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
-        private sealed class PaintCommand(ExecutionRecorder recorder) : CommandBase
+        [CommandDescription("Paint with a color")]
+        private sealed class PaintCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<PaintCommandArguments>
         {
-            public override PaintCommandArguments Arguments { get; } = new();
-            public override string Description => "Paint with a color";
-
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.Color = Arguments.Color.Value;
@@ -204,12 +175,10 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandEnumArgument<Color> Color { get; } = new("COLOR", "Color to paint with");
         }
 
-        private sealed class PutCommand(ExecutionRecorder recorder) : CommandBase
+        [CommandDescription("Put sources")]
+        private sealed class PutCommand(ExecutionRecorder recorder)
+            : CommandBase<PutCommandArguments, PutCommandOptions>
         {
-            public override PutCommandArguments Arguments { get; } = new();
-            public override string Description => "Put sources";
-            public override PutCommandOptions Options { get; } = new();
-
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
@@ -236,17 +205,42 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandOption Pin { get; } = new("-p", "--pin", "Pin the copies");
         }
 
-        private sealed class RootCommand : CommandBase
+        [CommandDescription("Write a report")]
+        private sealed class ReportCommand : CommandBase<ReportCommandArguments, ReportCommandOptions>;
+
+        private sealed class ReportCommandArguments : CommandArgumentsBase
         {
-            public override string Description => "Root command";
-            public override bool IsRootCommand => true;
+            public CommandArgument<string> Format { get; } = new("FORMAT", "Format of the report");
+
+            protected override string UsageHelpString => "FORMAT[:VERSION]";
+
+            protected override void AppendHelp(StringBuilder strBuilder)
+            {
+                base.AppendHelp(strBuilder);
+                strBuilder.AppendLine("Formats:");
+                strBuilder.AppendLine("  csv, json");
+                strBuilder.AppendLine();
+            }
         }
 
-        private sealed class ScaleCommand(ExecutionRecorder recorder) : CommandBase
+        private sealed class ReportCommandOptions : CommandOptionsBase
         {
-            public override ScaleCommandArguments Arguments { get; } = new();
-            public override string Description => "Scale a resource";
+            public CommandOption Verbose { get; } = new("-v", "--verbose", "Explain every line");
 
+            protected override void AppendHelp(StringBuilder strBuilder, string header)
+            {
+                base.AppendHelp(strBuilder, header);
+                strBuilder.AppendLine("The options are also read from the profile.");
+                strBuilder.AppendLine();
+            }
+        }
+
+        [CommandDescription("Root command")]
+        private sealed class RootCommand : CommandBase;
+
+        [CommandDescription("Scale a resource")]
+        private sealed class ScaleCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<ScaleCommandArguments>
+        {
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.CommandArgs = commandArgs;
@@ -274,11 +268,8 @@ namespace Etherna.CliHelper.Commands.Models
             CapturingIoService Io,
             Exception? Exception);
 
-        private sealed class TwiceCommand : CommandBase
-        {
-            public override TwiceCommandArguments Arguments { get; } = new();
-            public override string Description => "Define an argument name twice";
-        }
+        [CommandDescription("Define an argument name twice")]
+        private sealed class TwiceCommand : CommandWithArgumentsBase<TwiceCommandArguments>;
 
         private sealed class TwiceCommandArguments : CommandArgumentsBase
         {
@@ -319,6 +310,26 @@ namespace Etherna.CliHelper.Commands.Models
             "  COPIES has max value 5.",
             "",
             "Run 'root put -h' or 'root put --help' to print help.",
+            "");
+
+        private static readonly string ReportHelp = JoinLines(
+            "root report",
+            "Write a report",
+            "",
+            "Usage:  root report [OPTIONS] FORMAT[:VERSION]",
+            "",
+            "Arguments:",
+            "  FORMAT string    Format of the report",
+            "",
+            "Formats:",
+            "  csv, json",
+            "",
+            "Options:",
+            "  -v, --verbose    Explain every line",
+            "",
+            "The options are also read from the profile.",
+            "",
+            "Run 'root report -h' or 'root report --help' to print help.",
             "");
 
         private static readonly string ScaleHelp = JoinLines(
@@ -456,16 +467,14 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Fact]
-        public async Task RunAsyncRejectsArgumentsReturningANewInstanceOnEveryRead()
+        public async Task RunAsyncPrintsHelpWithTheHelpAppendedByArgumentsAndOptions()
         {
             // Action.
-            var result = await RunAsync("fresh", "value");
+            var result = await RunAsync("report", "--help");
 
             // Assert.
-            Assert.IsType<InvalidOperationException>(result.Exception);
-            Assert.Equal(
-                "Arguments of command 'root fresh' must return the same instance on every read, like { get; } = new()",
-                result.Exception.Message);
+            Assert.Null(result.Exception);
+            Assert.Equal(ReportHelp, result.Io.Output);
         }
 
         [Theory]
@@ -571,7 +580,7 @@ namespace Etherna.CliHelper.Commands.Models
                     .AddCommand<LateCommand>()
                     .AddCommand<GreedyCommand>()
                     .AddCommand<ForeignCommand>()
-                    .AddCommand<FreshCommand>());
+                    .AddCommand<ReportCommand>());
 
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();

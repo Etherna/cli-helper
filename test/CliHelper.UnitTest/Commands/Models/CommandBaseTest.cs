@@ -30,10 +30,10 @@ namespace Etherna.CliHelper.Commands.Models
         // The command tree:
         //   root      -k/--api-key string converted by the application, -i/--ignore-update, --retries int (min 1)
         //   ├── resource    aliases res, r
-        //   │   ├── fund    -p/--pin, -t/--traffic (one required), RESOURCE_ID
-        //   │   └── list    alias ls, -a/--all, -h/--hidden
+        //   │   ├── fund    -p/--pin, -t/--traffic (one required), taking the command args as they are
+        //   │   ├── list    alias ls, -a/--all, -h/--hidden
+        //   │   └── key     runs with no args, reading the api key of the root from its parent commands
         //   ├── echo        runs with no args
-        //   ├── fresh       -n/--name string, options returning a new instance on every read
         //   ├── stale       -s/--stale, an option returning a new instance on every read
         //   ├── index       -i/--index-filename string, conflicting with the root short name
         //   └── tag         -x/--api-key, conflicting with the root long name
@@ -53,11 +53,9 @@ namespace Etherna.CliHelper.Commands.Models
             public void WriteLine(string? value = null) => output.AppendLine(value);
         }
 
+        [CommandDescription("Echo args", PrintHelpWithNoArgs = false)]
         private sealed class EchoCommand(ExecutionRecorder recorder) : CommandBase
         {
-            public override string Description => "Echo args";
-            public override bool PrintHelpWithNoArgs => false;
-
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.EchoArgs = commandArgs;
@@ -67,10 +65,14 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class ExecutionRecorder
         {
+            public List<Type> CreatedCommands { get; } = [];
+            public Type[]? CreatedCommandsAtRootExecution { get; set; }
             public string[]? EchoArgs { get; set; }
             public string[]? FundArgs { get; set; }
             public bool FundPin { get; set; }
             public bool FundTraffic { get; set; }
+            public string? KeyApiKey { get; set; }
+            public List<Type> KeyParentCommands { get; } = [];
             public bool ListAll { get; set; }
             public bool ListExecuted { get; set; }
             public bool ListHidden { get; set; }
@@ -80,22 +82,16 @@ namespace Etherna.CliHelper.Commands.Models
             public bool RootIgnoreUpdate { get; set; }
         }
 
-        private sealed class FreshCommand : CommandBase
+        [CommandDescription("Fund a resource")]
+        private sealed class FundCommand : CommandWithOptionsBase<FundCommandOptions>
         {
-            public override string Description => "Return new options on every read";
-            public override FreshCommandOptions Options => new();
-        }
+            private readonly ExecutionRecorder recorder;
 
-        private sealed class FreshCommandOptions : CommandOptionsBase
-        {
-            public CommandOption<string> Name { get; } = new("-n", "--name", "Name");
-        }
-
-        private sealed class FundCommand(ExecutionRecorder recorder) : CommandBase
-        {
-            public override string CommandArgsHelpString => "RESOURCE_ID";
-            public override string Description => "Fund a resource";
-            public override FundCommandOptions Options { get; } = new();
+            public FundCommand(ExecutionRecorder recorder)
+            {
+                this.recorder = recorder;
+                recorder.CreatedCommands.Add(typeof(FundCommand));
+            }
 
             protected override Task ExecuteAsync(string[] commandArgs)
             {
@@ -117,11 +113,9 @@ namespace Etherna.CliHelper.Commands.Models
             ];
         }
 
-        private sealed class IndexCommand : CommandBase
+        [CommandDescription("Index things")]
+        private sealed class IndexCommand : CommandWithOptionsBase<IndexCommandOptions>
         {
-            public override string Description => "Index things";
-            public override IndexCommandOptions Options { get; } = new();
-
             protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
         }
 
@@ -130,12 +124,23 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandOption<string> IndexFilename { get; } = new("-i", "--index-filename", "Index file name");
         }
 
-        [CommandAlias("ls")]
-        private sealed class ListCommand(ExecutionRecorder recorder) : CommandBase
+        // Reads what the root holds going up through the commands that dispatched to it.
+        [CommandDescription("Read the api key of the root", PrintHelpWithNoArgs = false)]
+        private sealed class KeyCommand(ExecutionRecorder recorder) : CommandBase
         {
-            public override string Description => "List resources";
-            public override ListCommandOptions Options { get; } = new();
+            protected override Task ExecuteAsync(string[] commandArgs)
+            {
+                recorder.KeyApiKey = GetParentCommand<RootCommand>().Options.ApiKey.Value;
+                for (var command = ParentCommand; command is not null; command = command.ParentCommand)
+                    recorder.KeyParentCommands.Add(command.GetType());
+                return Task.CompletedTask;
+            }
+        }
 
+        [CommandAlias("ls")]
+        [CommandDescription("List resources")]
+        private sealed class ListCommand(ExecutionRecorder recorder) : CommandWithOptionsBase<ListCommandOptions>
+        {
             protected override Task ExecuteAsync(string[] commandArgs)
             {
                 recorder.ListExecuted = true;
@@ -153,20 +158,28 @@ namespace Etherna.CliHelper.Commands.Models
 
         [CommandAlias("res")]
         [CommandAlias("r")]
+        [CommandDescription("Manage resources")]
         private sealed class ResourceCommand : CommandBase
         {
-            public override string Description => "Manage resources";
+            public ResourceCommand(ExecutionRecorder recorder) =>
+                recorder.CreatedCommands.Add(typeof(ResourceCommand));
         }
 
-        private sealed class RootCommand(ExecutionRecorder recorder) : CommandBase
+        [CommandDescription("Root command")]
+        private sealed class RootCommand : CommandWithOptionsBase<RootCommandOptions>
         {
-            public override string Description => "Root command";
-            public override bool IsRootCommand => true;
-            public override RootCommandOptions Options { get; } = new();
+            private readonly ExecutionRecorder recorder;
+
+            public RootCommand(ExecutionRecorder recorder)
+            {
+                this.recorder = recorder;
+                recorder.CreatedCommands.Add(typeof(RootCommand));
+            }
 
             // Reads its options before dispatching, like a root checking for updates.
             protected override async Task ExecuteAsync(string[] commandArgs)
             {
+                recorder.CreatedCommandsAtRootExecution = [.. recorder.CreatedCommands];
                 recorder.RootArgs = commandArgs;
                 recorder.RootExecuted = true;
                 recorder.RootApiKey = Options.ApiKey.Value;
@@ -197,22 +210,17 @@ namespace Etherna.CliHelper.Commands.Models
             CapturingIoService Io,
             Exception? Exception);
 
-        private sealed class StaleCommand : CommandBase
-        {
-            public override string Description => "Return a new option on every read";
-            public override StaleCommandOptions Options { get; } = new();
-        }
+        [CommandDescription("Return a new option on every read")]
+        private sealed class StaleCommand : CommandWithOptionsBase<StaleCommandOptions>;
 
         private sealed class StaleCommandOptions : CommandOptionsBase
         {
             public CommandOption Stale => new("-s", "--stale", "Stale flag");
         }
 
-        private sealed class TagCommand : CommandBase
+        [CommandDescription("Tag things")]
+        private sealed class TagCommand : CommandWithOptionsBase<TagCommandOptions>
         {
-            public override string Description => "Tag things";
-            public override TagCommandOptions Options { get; } = new();
-
             protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
         }
 
@@ -226,7 +234,7 @@ namespace Etherna.CliHelper.Commands.Models
             "root resource fund",
             "Fund a resource",
             "",
-            "Usage:  root resource fund OPTIONS RESOURCE_ID",
+            "Usage:  root resource fund OPTIONS",
             "",
             "Options:",
             "  -p, --pin        Fund pinning",
@@ -255,6 +263,7 @@ namespace Etherna.CliHelper.Commands.Models
             "Commands:",
             "  fund    Fund a resource",
             "  list    List resources",
+            "  key     Read the api key of the root",
             "",
             "Options of root:",
             "  -k, --api-key string    Api key",
@@ -276,7 +285,6 @@ namespace Etherna.CliHelper.Commands.Models
             "Commands:",
             "  resource    Manage resources",
             "  echo        Echo args",
-            "  fresh       Return new options on every read",
             "  stale       Return a new option on every read",
             "  index       Index things",
             "  tag         Tag things",
@@ -334,6 +342,47 @@ namespace Etherna.CliHelper.Commands.Models
         };
 
         // Tests.
+        // What the help shows is read from the type of the command, so an instance that is not run has it too.
+        [Fact]
+        public void DescriptionAndUsageAreReadFromWhatTheCommandTypeDeclares()
+        {
+            // Setup.
+            using var provider = BuildProvider();
+
+            // Action.
+            var command = provider.GetRequiredService<ICommandManager>().CreateCommand<FundCommand>();
+
+            // Assert.
+            Assert.Equal("Fund a resource", command.Description);
+            Assert.Equal("root resource fund OPTIONS", command.CommandPathUsageHelpString);
+            Assert.True(command.PrintHelpWithNoArgs);
+        }
+
+        [Fact]
+        public async Task GetParentCommandRejectsACommandTypeThatDidNotDispatch()
+        {
+            // Action.
+            var result = await RunAsync<ResourceCommand>("key");
+
+            // Assert.
+            Assert.IsType<InvalidOperationException>(result.Exception);
+            Assert.Equal(
+                "Command 'root resource key' has no parent command of type RootCommand in this run",
+                result.Exception.Message);
+        }
+
+        [Fact]
+        public void OptionsRejectsAReadBeforeTheExecution()
+        {
+            // Setup.
+            using var provider = BuildProvider();
+            var command = provider.GetRequiredService<ICommandManager>().CreateCommand<FundCommand>();
+
+            // Action and assert.
+            var exception = Assert.Throws<InvalidOperationException>(() => command.Options);
+            Assert.Equal("The options of command 'fund' are set when it is executed", exception.Message);
+        }
+
         [Fact]
         public async Task RunAsyncConsumesOptionArgsBeforeResolvingCommands()
         {
@@ -345,6 +394,20 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Equal("resource", result.Recorder.RootApiKey);
             Assert.True(result.Recorder.FundPin);
             Assert.Equal(new[] { "RES_ID" }, result.Recorder.FundArgs);
+        }
+
+        [Fact]
+        public async Task RunAsyncCreatesEverySubCommandWhenItsParentDispatchesToIt()
+        {
+            // Action.
+            var result = await RunAsync("resource", "fund", "-p", "RES_ID");
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.Equal([typeof(RootCommand)], result.Recorder.CreatedCommandsAtRootExecution);
+            Assert.Equal(
+                [typeof(RootCommand), typeof(ResourceCommand), typeof(FundCommand)],
+                result.Recorder.CreatedCommands);
         }
 
         [Fact]
@@ -383,6 +446,18 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Null(result.Exception);
             Assert.Equal(expectedArgs, result.Recorder.EchoArgs);
             Assert.Equal("", result.Io.Output);
+        }
+
+        [Fact]
+        public async Task RunAsyncGivesEveryCommandTheCommandsThatDispatchedToIt()
+        {
+            // Action.
+            var result = await RunAsync("resource", "key", "-k", "KEY");
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.Equal([typeof(ResourceCommand), typeof(RootCommand)], result.Recorder.KeyParentCommands);
+            Assert.Equal("KEY", result.Recorder.KeyApiKey);
         }
 
         [Fact]
@@ -441,6 +516,34 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.StartsWith(JoinLines("root resource list", "List resources"), result.Io.Output, StringComparison.Ordinal);
         }
 
+        // The hint on the help of the sub commands is for a root that has some.
+        [Fact]
+        public async Task RunAsyncPrintsHelpOfARootWithoutSubCommands()
+        {
+            // Setup.
+            var services = new ServiceCollection();
+            services.AddSingleton<ExecutionRecorder>();
+            services.AddCliHelper<CapturingIoService>()
+                .AddCommand<EchoCommand>();
+            await using var provider = services.BuildServiceProvider();
+            var commandManager = provider.GetRequiredService<ICommandManager>();
+
+            // Action.
+            await commandManager.CreateCommand<EchoCommand>().RunAsync(["--help"]);
+
+            // Assert.
+            Assert.Equal(
+                JoinLines(
+                    "echo",
+                    "Echo args",
+                    "",
+                    "Usage:  echo",
+                    "",
+                    "Run 'echo -h' or 'echo --help' to print help.",
+                    ""),
+                ((CapturingIoService)commandManager.IoService).Output);
+        }
+
         [Theory]
         [MemberData(nameof(HelpArgs))]
         public async Task RunAsyncPrintsHelpOfTheCommandReached(string[] args, string expectedHelp)
@@ -452,6 +555,7 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Null(result.Exception);
             Assert.False(result.Recorder.RootExecuted);
             Assert.Equal(expectedHelp, result.Io.Output);
+            Assert.Equal([typeof(RootCommand)], result.Recorder.CreatedCommands); //only the command the run started from
         }
 
         [Theory]
@@ -520,20 +624,6 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.False(result.Recorder.RootExecuted);
         }
 
-        [Fact]
-        public async Task RunAsyncRejectsOptionsReturningANewInstanceOnEveryRead()
-        {
-            // Action.
-            var result = await RunAsync("fresh", "-n", "name");
-
-            // Assert.
-            Assert.IsType<InvalidOperationException>(result.Exception);
-            Assert.Equal(
-                "Options of command 'root fresh' must return the same instance on every read, like { get; } = new()",
-                result.Exception.Message);
-            Assert.False(result.Recorder.RootExecuted);
-        }
-
         [Theory]
         [InlineData("res", "ls")]
         [InlineData("r", "list")]
@@ -577,6 +667,24 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         // Helpers.
+        private static ServiceProvider BuildProvider()
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton<ExecutionRecorder>();
+            services.AddCliHelper<CapturingIoService>()
+                .AddCommand<RootCommand>(root => root
+                    .AddCommand<ResourceCommand>(resource => resource
+                        .AddCommand<FundCommand>()
+                        .AddCommand<ListCommand>()
+                        .AddCommand<KeyCommand>())
+                    .AddCommand<EchoCommand>()
+                    .AddCommand<StaleCommand>()
+                    .AddCommand<IndexCommand>()
+                    .AddCommand<TagCommand>());
+
+            return services.BuildServiceProvider();
+        }
+
         private static string JoinLines(params string[] lines) =>
             string.Join(Environment.NewLine, lines) + Environment.NewLine;
 
@@ -586,20 +694,7 @@ namespace Etherna.CliHelper.Commands.Models
         private static async Task<RunResult> RunAsync<TCommand>(params string[] args)
             where TCommand : CommandBase
         {
-            var services = new ServiceCollection();
-            services.AddSingleton<ExecutionRecorder>();
-            services.AddCliHelper<CapturingIoService>()
-                .AddCommand<RootCommand>(root => root
-                    .AddCommand<ResourceCommand>(resource => resource
-                        .AddCommand<FundCommand>()
-                        .AddCommand<ListCommand>())
-                    .AddCommand<EchoCommand>()
-                    .AddCommand<FreshCommand>()
-                    .AddCommand<StaleCommand>()
-                    .AddCommand<IndexCommand>()
-                    .AddCommand<TagCommand>());
-
-            await using var provider = services.BuildServiceProvider();
+            await using var provider = BuildProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();
             var recorder = provider.GetRequiredService<ExecutionRecorder>();
             var io = (CapturingIoService)commandManager.IoService;

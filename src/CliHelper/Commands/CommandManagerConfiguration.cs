@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
+using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -43,19 +44,33 @@ namespace Etherna.CliHelper.Commands
         /// <typeparam name="TCommand">The command type</typeparam>
         /// <param name="configSubCommands">Adds the sub commands of the command, on its own configuration</param>
         /// <returns>This configuration, to add more root commands</returns>
-        /// <exception cref="InvalidOperationException">An alias of the command is not valid</exception>
+        /// <exception cref="InvalidOperationException">The command declares no description, or an alias of the
+        /// command is not valid</exception>
         public ICommandManagerConfiguration AddCommand<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(
             Action<ICommandManagerConfiguration>? configSubCommands = null)
-            where TCommand : CommandBase
+            where TCommand : CommandBase, ICommandDeclaration
         {
-            var commandMap = new CommandMap(typeof(TCommand), null);
+            var commandMap = CommandMap.Create<TCommand>(null);
             commandMap.VerifyNames([]);
             configSubCommands?.Invoke(commandMap);
             
             RegisterRecursivelyCommandMaps(commandMap);
 
             return this;
+        }
+
+        /// <inheritdoc/>
+        public ParsedCommandLine Parse<TCommand>(string[] args, IIoService ioService)
+            where TCommand : CommandBase
+        {
+            ArgumentNullException.ThrowIfNull(args);
+            ArgumentNullException.ThrowIfNull(ioService);
+
+            if (!_allCommandMaps.TryGetValue(typeof(TCommand), out var commandMap))
+                throw new InvalidOperationException($"Unregistered command type {typeof(TCommand).Name}");
+
+            return CommandLineParser.Parse(commandMap, args, ioService);
         }
 
         // Helpers.
@@ -67,6 +82,7 @@ namespace Etherna.CliHelper.Commands
                 {
                     var command = (CommandBase)ActivatorUtilities.CreateInstance(sp, commandMap.CommandType);
                     command.CommandManager = sp.GetRequiredService<ICommandManager>();
+                    command.CommandMap = commandMap;
                     
                     return command;
                 });

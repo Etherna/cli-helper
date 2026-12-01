@@ -16,6 +16,7 @@ using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Commands
 {
@@ -47,6 +48,20 @@ namespace Etherna.CliHelper.Commands
         /// <returns>The new command</returns>
         /// <exception cref="InvalidOperationException">The command type is not registered</exception>
         CommandBase CreateCommand(Type commandType);
+
+        /// <summary>
+        /// Execute a parsed command line: print the help it asks for, or execute the commands of its path. Every
+        /// command is created when the one before it dispatches to it, so the services of a command are built
+        /// only if the run reaches it, and a help creates none.
+        /// </summary>
+        /// <param name="commandLine">The command line, parsed by
+        /// <see cref="ICommandManagerConfiguration.Parse"/></param>
+        /// <returns>The task of the execution</returns>
+        /// <exception cref="ArgumentException">A command of the path dispatches to a sub command the args don't
+        /// select. The message is meant for the user</exception>
+        /// <exception cref="InvalidOperationException">The first command of the path is not registered, or the
+        /// command whose help is asked declares options or arguments not valid</exception>
+        Task ExecuteAsync(ParsedCommandLine commandLine);
 
         /// <summary>
         /// Get the path of a registered command: the types of its ancestors from the root, then its own.
