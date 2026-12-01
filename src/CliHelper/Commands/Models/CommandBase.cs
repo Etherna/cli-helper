@@ -16,25 +16,31 @@ using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 using System.Reflection;
-using System.Text;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// Base class of the commands. The name of a command is its type name without "Command", lowercased:
-    /// <c>ResourceCommand</c> is <c>resource</c>. Commands are registered with
-    /// <see cref="ICommandManagerConfiguration"/> and created by <see cref="ICommandManager"/>.
+    /// Base class of the commands, and of the ones declaring neither arguments nor options: a command declares
+    /// them deriving from <see cref="CommandBase{TArguments, TOptions}"/>,
+    /// <see cref="CommandWithArgumentsBase{TArguments}"/> or <see cref="CommandWithOptionsBase{TOptions}"/>.
+    /// The name of a command is its type name without "Command", lowercased: <c>ResourceCommand</c> is
+    /// <c>resource</c>, and its description is declared with <see cref="CommandDescriptionAttribute"/>. Commands
+    /// are registered with <see cref="ICommandManagerConfiguration"/> and created by
+    /// <see cref="ICommandManager"/>, each one when a run reaches it.
     /// </summary>
-    [SuppressMessage("Globalization", "CA1305:Specify IFormatProvider")]
-    public abstract class CommandBase
+    [SuppressMessage(
+        "Design",
+        "CA1033:Interface methods should be callable by child types",
+        Justification = "What a command declares is set by the base class it derives from, and read by the library alone")]
+    public abstract class CommandBase : ICommandDeclaration
     {
         // Fields.
         private ICommandManager _commandManager = null!;
-        private CommandBase? resolvedSubCommand;
+        private ParsedCommandLine? commandLine;
+        private int commandLinePathIndex;
 
         // Properties.
         /// <summary>
@@ -43,32 +49,15 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public IEnumerable<string> Aliases => GetCommandAliasesFromType(GetType());
         /// <summary>
-        /// The arguments of the command, set from the args before it is executed. None by default: a command
-        /// with arguments overrides it with the type of its arguments, holding a single instance, like
-        /// <c>public override CopyCommandArguments Arguments { get; } = new();</c>
+        /// The arguments of the command, set from the args when it is executed. Null before that, and for a
+        /// command declaring none.
         /// </summary>
-        public virtual CommandArgumentsBase? Arguments => null;
+        public CommandArgumentsBase? Arguments { get; private set; }
         /// <summary>
         /// The args of the command in its usage help, after the options. "COMMAND" when it has sub commands,
-        /// otherwise its arguments, like <c>SOURCE [OUTPUT_DIR]</c>, or empty when it has none.
+        /// otherwise its arguments, like <c>SOURCE [OUTPUT_DIR]</c>, or empty when it declares none.
         /// </summary>
-        public virtual string CommandArgsHelpString
-        {
-            get
-            {
-                if (HasSubCommands)
-                    return "COMMAND";
-
-                var arguments = Arguments?.GetVerifiedDefinitions(CommandPathNames) ?? [];
-                return string.Join(' ', arguments.Select(a => (a.IsOptional, a.IsVariadic) switch
-                {
-                    (false, false) => a.Name,
-                    (false, true) => $"{a.Name} [{a.Name} ...]",
-                    (true, false) => $"[{a.Name}]",
-                    (true, true) => $"[{a.Name} ...]"
-                }));
-            }
-        }
+        public string CommandArgsHelpString => CommandMap.ArgsHelpString;
         /// <summary>
         /// The manager that created the command, through which it navigates the command tree.
         /// </summary>
@@ -86,162 +75,116 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public IEnumerable<Type> CommandPathTypes => CommandManager.GetCommandPathTypes(GetType());
         /// <summary>
-        /// The usage of the command in its help: the path, then "OPTIONS" when a command of the path has options
-        /// ("[OPTIONS]" when none of them is required), then <see cref="CommandArgsHelpString"/>.
+        /// The usage of the command in its help: the path, then "OPTIONS" when a command of the path declares
+        /// options ("[OPTIONS]" when none of them is required), then <see cref="CommandArgsHelpString"/>.
         /// </summary>
-        public string CommandPathUsageHelpString
-        {
-            get
-            {
-                var pathCommands = CommandPathTypes.Select(CommandManager.CreateCommand).ToArray();
-                List<string> usageParts = [CommandPathNames];
-                if (pathCommands.Any(c => c.HasOptions))
-                    usageParts.Add(pathCommands.Any(c => c.HasRequiredOptions) ? "OPTIONS" : "[OPTIONS]");
-                if (CommandArgsHelpString.Length != 0)
-                    usageParts.Add(CommandArgsHelpString);
-                return string.Join(' ', usageParts);
-            }
-        }
+        public string CommandPathUsageHelpString => CommandMap.PathUsageHelpString;
         /// <summary>
-        /// The description of the command, in the help.
+        /// The description of the command in the help, declared with <see cref="CommandDescriptionAttribute"/>.
         /// </summary>
-        public abstract string Description { get; }
+        public string Description => CommandMap.Description;
         /// <summary>
-        /// Whether the command defines options.
+        /// Whether the command declares options.
         /// </summary>
-        public virtual bool HasOptions => Options is not null;
+        public bool HasOptions => CommandMap.CreateOptions() is not null;
         /// <summary>
         /// Whether the command requires some of its options, with a
         /// <see cref="OptionRequirements.RequireOneOfOptionRequirement"/>.
         /// </summary>
-        public virtual bool HasRequiredOptions => Options is { AreRequired: true };
+        public bool HasRequiredOptions => CommandMap.CreateOptions() is { AreRequired: true };
         /// <summary>
         /// Whether the command has sub commands.
         /// </summary>
         public bool HasSubCommands => SubCommandTypes.Any();
         /// <summary>
-        /// Whether the command is the root of the application: its help also explains how to get the help of
-        /// a sub command. False by default.
+        /// Whether the command is a root of the command tree. The help of a root with sub commands also explains
+        /// how to get the help of a sub command.
         /// </summary>
-        public virtual bool IsRootCommand => false;
+        public bool IsRootCommand => CommandMap.ParentCommandMap is null;
         /// <summary>
         /// The name of the command: its type name without "Command", lowercased.
         /// </summary>
         public string Name => GetCommandNameFromType(GetType());
         /// <summary>
-        /// The options of the command, set from the args before it is executed. None by default: a command with
-        /// options overrides it with the type of its options, holding a single instance, like
-        /// <c>public override CopyCommandOptions Options { get; } = new();</c>
+        /// The options of the command, set from the args when it is executed. Null before that, and for a
+        /// command declaring none.
         /// </summary>
-        public virtual CommandOptionsBase? Options => null;
+        public CommandOptionsBase? Options { get; private set; }
+        /// <summary>
+        /// The command that dispatched to this one, the one before it in the path of the run. Null before the
+        /// command is executed, and for the command the run starts from.
+        /// </summary>
+        [SuppressMessage(
+            "Naming",
+            "CA1721:Property names should not match get methods",
+            Justification = "The property is the command that dispatched to this one, the method goes up from it to a command of a type")]
+        public CommandBase? ParentCommand { get; private set; }
         /// <summary>
         /// Whether the command prints its help when nothing follows it in the args, instead of being executed.
-        /// True by default.
+        /// True unless <see cref="CommandDescriptionAttribute.PrintHelpWithNoArgs"/> declares otherwise.
         /// </summary>
-        public virtual bool PrintHelpWithNoArgs => true;
+        public bool PrintHelpWithNoArgs => CommandMap.PrintHelpWithNoArgs;
         /// <summary>
         /// The types of the sub commands, in their registration order.
         /// </summary>
         public IEnumerable<Type> SubCommandTypes => CommandManager.GetCommandSubTypes(GetType());
-        
+
         // Protected properties.
         /// <summary>
         /// The io service the command reads and writes through.
         /// </summary>
         protected IIoService IoService => CommandManager.IoService;
 
-        // Methods.
+        // Internal properties.
         /// <summary>
-        /// Run the command. Args hold the sub commands to run, followed by the command args. The options of every
-        /// command of the path can be anywhere after the command defining them, and before the command args.
-        /// The options of the whole path, and the arguments of its last command, are parsed and verified before
-        /// any command is executed.
+        /// The map of the command in the tree, set by the registration creating the command.
+        /// </summary>
+        internal CommandMap CommandMap { get; set; } = null!;
+
+        // Methods.
+        static CommandArgumentsBase? ICommandDeclaration.CreateArguments() => null;
+
+        static CommandOptionsBase? ICommandDeclaration.CreateOptions() => null;
+
+        /// <summary>
+        /// Run the command: parse the args from it, then print the help they ask for, or execute the path of
+        /// commands they select. Args hold the sub commands to run, followed by the command args. The options of
+        /// every command of the path can be anywhere after the command defining them, and before the command
+        /// args. The options of the whole path, and the arguments of its last command, are parsed and verified
+        /// before any command is executed, and every sub command is created when the one before it dispatches to
+        /// it.
         /// </summary>
         /// <param name="args">Input args</param>
+        /// <returns>The task of the run</returns>
         /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
         /// missing argument, or they violate an option or argument requirement. The message is meant for the
         /// user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
-        /// defined by one of its ancestors, or returns a new instance of its <see cref="Options"/> or
-        /// <see cref="Arguments"/> on every read, or declares an option or an argument returning a new instance
-        /// on every read or in an unknown order, or has a requirement referencing an option or an argument not
-        /// its own, or the last command of the path defines an argument name twice, a required argument after an
+        /// defined by one of its ancestors, or declares an option or an argument returning a new instance on
+        /// every read or in an unknown order, or has a requirement referencing an option or an argument not its
+        /// own, or the last command of the path defines an argument name twice, a required argument after an
         /// optional one, or a variadic argument before the last one</exception>
         public async Task RunAsync(string[] args)
         {
             ArgumentNullException.ThrowIfNull(args);
-            
-            // Resolve the commands path, and parse the options of all its commands.
-            var optionsParser = new OptionsParser();
-            AddCommandOptions(optionsParser, this);
-            var leafCommand = this;
-            var leafArgsIndex = 0;
-            var argsIndex = 0;
-            while (argsIndex < args.Length)
-            {
-                var arg = args[argsIndex];
-                
-                // Option, or help request.
-                if (arg.StartsWith('-'))
-                {
-                    if (arg is "-h" or "--help" && !optionsParser.IsDefined(arg))
-                    {
-                        leafCommand.PrintHelp();
-                        return;
-                    }
-                    
-                    argsIndex = optionsParser.ParseOption(args, argsIndex, leafCommand.CommandPathNames);
-                    continue;
-                }
-                
-                // Sub command, or begin of command args.
-                var subCommandType = leafCommand.SubCommandTypes.FirstOrDefault(t =>
-                    GetCommandNameFromType(t) == arg || GetCommandAliasesFromType(t).Contains(arg));
-                if (subCommandType is null)
-                    break;
 
-                var subCommand = CommandManager.CreateCommand(subCommandType);
-                AddCommandOptions(optionsParser, subCommand);
-                leafCommand.resolvedSubCommand = subCommand;
-                leafCommand = subCommand;
-                leafArgsIndex = ++argsIndex;
-            }
-            
-            // Print help when nothing follows the leaf command.
-            if (leafArgsIndex == args.Length && leafCommand.PrintHelpWithNoArgs)
+            var parsedCommandLine = CommandLineParser.Parse(CommandMap, args, IoService);
+            if (parsedCommandLine.IsHelpRequested)
             {
-                leafCommand.PrintHelp();
+                IoService.Write(CommandHelpWriter.Write(parsedCommandLine.Commands[^1].CommandMap));
                 return;
             }
-            
-            // Verify option requirements of the whole path, parse the arguments of the leaf command, and execute
-            // the path.
-            var commandArgs = args[argsIndex..];
-            optionsParser.ValidateRequirements(IoService);
-            leafCommand.GetHeldInstance(c => c.Arguments, nameof(Arguments))
-                ?.ParseArgs(commandArgs, leafCommand.CommandPathNames, IoService);
-            await ExecuteAsync(commandArgs).ConfigureAwait(false);
+
+            await ExecutePathAsync(parsedCommandLine).ConfigureAwait(false);
         }
-        
+
         // Protected methods.
         /// <summary>
-        /// Append the help of the options defined by the command. The options of its ancestors and the option
-        /// requirements follow it in the help.
-        /// </summary>
-        /// <param name="strBuilder">The builder of the help</param>
-        protected virtual void AppendOptionsHelp(StringBuilder strBuilder)
-        {
-            ArgumentNullException.ThrowIfNull(strBuilder);
-            
-            if (Options is not null)
-                AppendOptionDefinitionsHelp(strBuilder, "Options:", Options.GetVerifiedDefinitions(CommandPathNames));
-        }
-        
-        /// <summary>
-        /// Execute the command, after its path has been resolved and the options parsed. By default it executes
-        /// the resolved sub command: an override calls <see cref="ExecuteSubCommandAsync"/> to continue the path.
+        /// Execute the command, after the args have been parsed. By default it executes the sub command the args
+        /// select: an override calls <see cref="ExecuteSubCommandAsync"/> to continue the path.
         /// </summary>
         /// <param name="commandArgs">The args following the commands path, and its options</param>
+        /// <returns>The task of the execution</returns>
         protected virtual async Task ExecuteAsync(string[] commandArgs)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
@@ -249,23 +192,49 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         /// <summary>
-        /// Execute the sub command resolved from the args.
+        /// Execute the sub command the args select. It is created here, with its constructor dependencies, and
+        /// has this command as its <see cref="ParentCommand"/>.
         /// </summary>
         /// <param name="commandArgs">The args following the commands path, and its options</param>
-        /// <exception cref="ArgumentException">No sub command has been resolved: the command args are empty,
-        /// or begin with an unknown command</exception>
+        /// <returns>The task of the execution</returns>
+        /// <exception cref="ArgumentException">The args select no sub command: the command args are empty, or
+        /// begin with an unknown command</exception>
         protected async Task ExecuteSubCommandAsync(string[] commandArgs)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
 
-            if (resolvedSubCommand is null)
+            var subCommandPathIndex = commandLinePathIndex + 1;
+            if (commandLine is null || subCommandPathIndex == commandLine.Commands.Count)
                 throw new ArgumentException(commandArgs.Length == 0 ?
                     $"{CommandPathNames}: COMMAND is required." :
                     $"{CommandPathNames}: '{commandArgs[0]}' is not a valid command.");
 
-            await resolvedSubCommand.ExecuteAsync(commandArgs).ConfigureAwait(false);
+            var subCommand = CommandManager.CreateCommand(
+                commandLine.Commands[subCommandPathIndex].CommandMap.CommandType);
+            subCommand.SetExecution(commandLine, subCommandPathIndex, this);
+            await subCommand.ExecuteAsync(commandArgs).ConfigureAwait(false);
         }
-        
+
+        /// <summary>
+        /// Get the nearest command of a type among the ones that dispatched to this command, going up from its
+        /// <see cref="ParentCommand"/>: a command reads through it what a command above it holds, like its
+        /// options.
+        /// </summary>
+        /// <typeparam name="TCommand">The type of the command to get</typeparam>
+        /// <returns>The command</returns>
+        /// <exception cref="InvalidOperationException">No command of the type dispatched to this command, or it
+        /// is not being executed</exception>
+        protected TCommand GetParentCommand<TCommand>()
+            where TCommand : CommandBase
+        {
+            for (var command = ParentCommand; command is not null; command = command.ParentCommand)
+                if (command is TCommand parentCommand)
+                    return parentCommand;
+
+            throw new InvalidOperationException(
+                $"Command '{CommandPathNames}' has no parent command of type {typeof(TCommand).Name} in this run");
+        }
+
         // Protected helpers.
         /// <summary>
         /// Get the name of a command from its type: the type name without "Command", lowercased.
@@ -282,168 +251,81 @@ namespace Etherna.CliHelper.Commands.Models
 
             return commandType.Name.Replace("Command", "", StringComparison.InvariantCulture).ToLowerInvariant();
         }
-        
+
         // Helpers.
-        private static void AddCommandOptions(OptionsParser optionsParser, CommandBase command)
+        /// <summary>
+        /// Execute the path of a parsed command line, as its first command.
+        /// </summary>
+        internal async Task ExecutePathAsync(ParsedCommandLine parsedCommandLine)
         {
-            var options = command.GetHeldInstance(c => c.Options, nameof(Options));
-            if (options is not null)
-                optionsParser.AddOptions(options, command.CommandPathNames);
-        }
-        
-        private static void AppendOptionDefinitionsHelp(
-            StringBuilder strBuilder,
-            string header,
-            CommandOption[] definitions)
-        {
-            if (definitions.Length == 0) return;
-            
-            strBuilder.AppendLine(header);
-            var descriptionShift = definitions.Select(opt =>
-            {
-                var len = opt.LongName.Length;
-                foreach (var reqArgType in opt.RequiredArgTypes)
-                    len += reqArgType.Name.Length + 1;
-                return len;
-            }).Max() + 4;
-            foreach (var option in definitions)
-            {
-                strBuilder.Append("  ");
-                strBuilder.Append(option.ShortName is null ? "    " : $"{option.ShortName}, ");
-                strBuilder.Append(option.LongName);
-                var strLen = option.LongName.Length;
-                foreach (var reqArgType in option.RequiredArgTypes)
-                {
-                    strBuilder.Append($" {reqArgType.Name.ToLower(CultureInfo.InvariantCulture)}");
-                    strLen += reqArgType.Name.Length + 1;
-                }
-                for (int i = 0; i < descriptionShift - strLen; i++)
-                    strBuilder.Append(' ');
-                strBuilder.AppendLine(option.Description);
-            }
-            strBuilder.AppendLine();
+            SetExecution(parsedCommandLine, 0, null);
+            await ExecuteAsync([.. parsedCommandLine.CommandArgs]).ConfigureAwait(false);
         }
 
         internal static string[] GetCommandAliasesFromType(Type commandType) =>
             [.. commandType.GetCustomAttributes<CommandAliasAttribute>(false).Select(a => a.Alias)];
 
-        // The options and the arguments are set from the args, and then read by the command: a property returning a
-        // new instance on every read would lose them.
-        private TInstance? GetHeldInstance<TInstance>(Func<CommandBase, TInstance?> getInstance, string propertyName)
-            where TInstance : class
+        /// <summary>
+        /// Get the arguments set by the execution, as the type the command declares.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        internal TArguments GetExecutionArguments<TArguments>()
+            where TArguments : CommandArgumentsBase =>
+            Arguments as TArguments ??
+            throw new InvalidOperationException($"The arguments of command '{Name}' are set when it is executed");
+
+        /// <summary>
+        /// Get the options set by the execution, as the type the command declares.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        internal TOptions GetExecutionOptions<TOptions>()
+            where TOptions : CommandOptionsBase =>
+            Options as TOptions ??
+            throw new InvalidOperationException($"The options of command '{Name}' are set when it is executed");
+
+        // The command is executed as the one at an index of the path of a parsed command line: it holds the
+        // arguments and the options the args set for it, and dispatches to the command after it.
+        private void SetExecution(ParsedCommandLine parsedCommandLine, int pathIndex, CommandBase? parentCommand)
         {
-            var instance = getInstance(this);
-            if (!ReferenceEquals(instance, getInstance(this)))
-                throw new InvalidOperationException(
-                    $"{propertyName} of command '{CommandPathNames}' must return the same instance on every read, like {{ get; }} = new()");
-            return instance;
+            var parsedCommand = parsedCommandLine.Commands[pathIndex];
+
+            Arguments = parsedCommand.Arguments;
+            commandLine = parsedCommandLine;
+            commandLinePathIndex = pathIndex;
+            Options = parsedCommand.Options;
+            ParentCommand = parentCommand;
         }
+    }
 
-        [SuppressMessage("Performance", "CA1851:Possible multiple enumerations of \'IEnumerable\' collection")]
-        private void PrintHelp()
-        {
-            var strBuilder = new StringBuilder();
-            
-            // Add name and description.
-            strBuilder.AppendLine(CommandPathNames);
-            strBuilder.AppendLine(Description);
-            strBuilder.AppendLine();
+    /// <summary>
+    /// Base class of the commands declaring both arguments and options, of the types it is given: the args are
+    /// parsed against them with no instance of the command, which receives them when it is executed.
+    /// </summary>
+    /// <typeparam name="TArguments">The type of the arguments of the command</typeparam>
+    /// <typeparam name="TOptions">The type of the options of the command</typeparam>
+    [SuppressMessage(
+        "Design",
+        "CA1033:Interface methods should be callable by child types",
+        Justification = "What a command declares is set by the base class it derives from, and read by the library alone")]
+    public abstract class CommandBase<TArguments, TOptions> : CommandBase, ICommandDeclaration
+        where TArguments : CommandArgumentsBase, new()
+        where TOptions : CommandOptionsBase, new()
+    {
+        // Properties.
+        /// <summary>
+        /// The arguments of the command, set from the args when it is executed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        public new TArguments Arguments => GetExecutionArguments<TArguments>();
+        /// <summary>
+        /// The options of the command, set from the args when it is executed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        public new TOptions Options => GetExecutionOptions<TOptions>();
 
-            // Add usage.
-            strBuilder.AppendLine($"Usage:  {CommandPathUsageHelpString}");
-            strBuilder.AppendLine();
+        // Methods.
+        static CommandArgumentsBase? ICommandDeclaration.CreateArguments() => new TArguments();
 
-            // Add aliases.
-            var aliases = GetCommandAliasesFromType(GetType());
-            if (aliases.Length != 0)
-            {
-                strBuilder.AppendLine($"Aliases:  {string.Join(", ", aliases)}");
-                strBuilder.AppendLine();
-            }
-        
-            // Add sub commands.
-            if (SubCommandTypes.Any())
-            {
-                var allSubCommands = SubCommandTypes.Select(CommandManager.CreateCommand);
-                
-                strBuilder.AppendLine("Commands:");
-                var descriptionShift = allSubCommands.Select(c => c.Name.Length).Max() + 4;
-                foreach (var command in allSubCommands)
-                {
-                    strBuilder.Append("  ");
-                    strBuilder.Append(command.Name);
-                    for (int i = 0; i < descriptionShift - command.Name.Length; i++)
-                        strBuilder.Append(' ');
-                    strBuilder.AppendLine(command.Description);
-                }
-                strBuilder.AppendLine();
-            }
-
-            // Add arguments.
-            var arguments = Arguments?.GetVerifiedDefinitions(CommandPathNames) ?? [];
-            if (arguments.Length != 0)
-            {
-                var argumentLabels = arguments
-                    .Select(a => $"{a.Name} {a.ValueType.Name.ToLower(CultureInfo.InvariantCulture)}")
-                    .ToArray();
-
-                strBuilder.AppendLine("Arguments:");
-                var descriptionShift = argumentLabels.Max(l => l.Length) + 4;
-                for (var i = 0; i < arguments.Length; i++)
-                {
-                    strBuilder.Append("  ");
-                    strBuilder.Append(argumentLabels[i]);
-                    strBuilder.Append(' ', descriptionShift - argumentLabels[i].Length);
-                    strBuilder.AppendLine(arguments[i].Description);
-                }
-                strBuilder.AppendLine();
-            }
-
-            // Add options, own first, then inherited from the nearest ancestor.
-            AppendOptionsHelp(strBuilder);
-            var ancestorCommands = CommandPathTypes.Reverse().Skip(1).Select(CommandManager.CreateCommand).ToArray();
-            foreach (var ancestorCommand in ancestorCommands)
-                if (ancestorCommand.Options is { } ancestorOptions)
-                    AppendOptionDefinitionsHelp(
-                        strBuilder,
-                        $"Options of {ancestorCommand.CommandPathNames}:",
-                        ancestorOptions.GetVerifiedDefinitions(ancestorCommand.CommandPathNames));
-
-            // Add argument requirements.
-            string[] argumentRequirementHelpLines = Arguments is { } commandArguments ?
-                [.. commandArguments.Requirements.Select(r => r.PrintHelpLine(commandArguments))] :
-                [];
-            if (argumentRequirementHelpLines.Length != 0)
-            {
-                strBuilder.AppendLine("Argument requirements:");
-                foreach (var requirementHelpLine in argumentRequirementHelpLines)
-                    strBuilder.AppendLine("  " + requirementHelpLine);
-                strBuilder.AppendLine();
-            }
-
-            // Add option requirements.
-            var requirementHelpLines = ancestorCommands.Prepend(this)
-                .Select(c => c.Options)
-                .OfType<CommandOptionsBase>()
-                .SelectMany(options => options.Requirements.Select(r => r.PrintHelpLine(options)))
-                .ToArray();
-            if (requirementHelpLines.Length != 0)
-            {
-                strBuilder.AppendLine("Option requirements:");
-                foreach (var requirementHelpLine in requirementHelpLines)
-                    strBuilder.AppendLine("  " + requirementHelpLine);
-                strBuilder.AppendLine();
-            }
-        
-            // Add print help.
-            strBuilder.AppendLine($"Run '{CommandPathNames} -h' or '{CommandPathNames} --help' to print help.");
-            if (IsRootCommand)
-                strBuilder.AppendLine($"Run '{CommandPathNames} COMMAND -h' or '{CommandPathNames} COMMAND --help' for more information on a command.");
-            strBuilder.AppendLine();
-        
-            // Print it.
-            var helpOutput = strBuilder.ToString();
-            IoService.Write(helpOutput);
-        }
+        static CommandOptionsBase? ICommandDeclaration.CreateOptions() => new TOptions();
     }
 }

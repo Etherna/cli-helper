@@ -7,8 +7,8 @@
 **Cli Helper** is a .NET library to build command line applications as a tree of commands. Every command
 is a class, registered with its sub commands in the dependency injection container: the library resolves
 the path of commands the args select, parses the options of every command of the path and the typed
-arguments of the last one, verifies their requirements, and generates the help and the usage from the
-commands themselves.
+arguments of the last one, verifies their requirements, and creates every command when the run reaches it.
+The help and the usage are generated from what the commands declare.
 
 Cli Helper is a **library**, not an application. It is the command line layer of the Etherna command line
 tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway-cli).
@@ -22,9 +22,10 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Define the commands](#define-the-commands)
   - [Options and requirements](#options-and-requirements)
   - [Arguments and their requirements](#arguments-and-their-requirements)
+  - [Read what a parent command holds](#read-what-a-parent-command-holds)
   - [Paths read outside of a shell](#paths-read-outside-of-a-shell)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
-  - [Read root options before building the container](#read-root-options-before-building-the-container)
+  - [Configure the services from the args](#configure-the-services-from-the-args)
 - [Supported frameworks](#supported-frameworks)
 - [Building and testing](#building-and-testing)
 - [Project layout](#project-layout)
@@ -38,7 +39,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 
 - **Commands registered in the container** — a command is a class deriving from `CommandBase`, named after
   its type without `Command`, lowercased (`GreetCommand` is `greet`). The tree is declared once with
-  `AddCliHelper`, and the container builds every command with its constructor dependencies.
+  `AddCliHelper`, and the container builds every command of a run with its constructor dependencies, when
+  the run reaches it.
 - **Nested sub commands** — commands group sub commands at any depth (`tool clock now`): a command with
   sub commands dispatches to the one the args select.
 - **Command aliases** — `[CommandAlias("time")]` gives a command other names selecting it in the args,
@@ -55,12 +57,15 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Typed arguments** — the args after the options are declared like the options, with names, types and
   numeric bounds: `CommandArgument<int>` hands over an `int`, an argument can be optional or take all the
   remaining args, and a missing, unexpected or invalid argument is reported before any command runs.
+- **Args parsed before the services** — what a command takes from the args is read from its type, so the
+  args are parsed with no command created: an application reads the options and the arguments to configure
+  the services its commands depend on, and then executes the commands.
 - **Paths read outside of a shell** — `PathResolver.Resolve` resolves a path to a full one, expanding a
   leading `~` to the home directory: for the paths no shell has expanded, like the ones read from a
   configuration file, an environment variable or a prompt. The args are left as the shell gives them.
 - **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
-  hand-written help text.
+  hand-written help text, and no command created to print it.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
   the console by `ConsoleIoService`, so a test can capture what they print. The errors go to the standard
   error, so a redirected or piped output carries only the data.
@@ -93,17 +98,21 @@ tool              -p/--profile string
 ├── clock         alias time
 │   ├── now
 │   └── later     HOURS int32 (1 to 48)
-└── greet         -n/--name string (required), -s/--shout, --times int32 (1 to 10)
+├── greet         -n/--name string (required), -s/--shout, --times int32 (1 to 10)
+└── profile
 ```
 
 ### Define the commands
 
-A command overrides `Description`, shown in the help. A command with sub commands runs nothing by itself:
-the default `ExecuteAsync` dispatches to the sub command the args select. A leaf command overrides
-`ExecuteAsync`, and writes through `IoService`. By default a command followed by nothing in the args
-prints its help: a command that runs with no args sets `PrintHelpWithNoArgs` to false. `IsRootCommand`
-adds to the help of the root how to get the help of a sub command. `CommandAlias`, repeatable, gives a
-command other names in the args: `AddCommand` rejects an alias already used by a sibling command.
+A command declares its description with `CommandDescription`, shown in its help and in the one of its
+parent, and what it takes from the args with the class it derives from: `CommandBase` for neither
+arguments nor options, `CommandWithOptionsBase<TOptions>` for options, `CommandWithArgumentsBase<TArguments>`
+for arguments, and `CommandBase<TArguments, TOptions>` for both. A command with sub commands runs nothing
+by itself: the default `ExecuteAsync` dispatches to the sub command the args select. A leaf command
+overrides `ExecuteAsync`, and writes through `IoService`. By default a command followed by nothing in the
+args prints its help: a command that runs with no args declares `PrintHelpWithNoArgs = false`.
+`CommandAlias`, repeatable, gives a command other names in the args: `AddCommand` rejects an alias already
+used by a sibling command.
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;
@@ -111,12 +120,8 @@ using System;
 using System.Threading.Tasks;
 
 // tool: the root command. It runs nothing itself, it dispatches to its sub commands.
-public sealed class ToolCommand : CommandBase
-{
-    public override string Description => "A sample command line tool";
-    public override bool IsRootCommand => true;
-    public override ToolCommandOptions Options { get; } = new();
-}
+[CommandDescription("A sample command line tool")]
+public sealed class ToolCommand : CommandWithOptionsBase<ToolCommandOptions>;
 
 public sealed class ToolCommandOptions : CommandOptionsBase
 {
@@ -125,17 +130,13 @@ public sealed class ToolCommandOptions : CommandOptionsBase
 
 // tool clock: a group of commands, also selected as tool time.
 [CommandAlias("time")]
-public sealed class ClockCommand : CommandBase
-{
-    public override string Description => "Tell the time";
-}
+[CommandDescription("Tell the time")]
+public sealed class ClockCommand : CommandBase;
 
 // tool clock now: built by the container, with its constructor dependencies.
+[CommandDescription("Print the current UTC time", PrintHelpWithNoArgs = false)]
 public sealed class NowCommand(TimeProvider timeProvider) : CommandBase
 {
-    public override string Description => "Print the current UTC time";
-    public override bool PrintHelpWithNoArgs => false;
-
     protected override Task ExecuteAsync(string[] commandArgs)
     {
         IoService.WriteLine($"{timeProvider.GetUtcNow():u}");
@@ -145,18 +146,20 @@ public sealed class NowCommand(TimeProvider timeProvider) : CommandBase
 ```
 
 A command overriding `ExecuteAsync` on a path that goes on, like a root checking something before its
-sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it.
+sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it. Every command is created when
+the one before it dispatches to it: the commands of the paths not taken, and the services only they depend
+on, are never built. A command receives its options and its arguments when it is executed, so it reads
+them in `ExecuteAsync`, not in its constructor.
 
 ### Options and requirements
 
-The options of a command are a `CommandOptionsBase`, held by the command overriding `Options` with their
-type: `public override GreetCommandOptions Options { get; } = new();`. That single instance is set from the
-args before the command runs, so a property creating a new one on every read (`=> new()`) would lose
-them: running it throws `InvalidOperationException`. Every option is a public property of the options,
-holding its definition with `{ get; } = new(...)`, which keeps what the args give it, and the command
-reads it from there: `Options.Times.Value`. The help lists the options in the order of the lines declaring
-them, the ones of a base class first, so declare them in the order they should appear. Every option has
-an optional short name, a long name and a description:
+The options of a command are a `CommandOptionsBase`, declared by the command with the class it derives
+from: `CommandWithOptionsBase<GreetCommandOptions>`. Every run sets a new instance of them from the args,
+before any command is created, and the command reads it when it is executed. Every option is a public
+property of the options, holding its definition with `{ get; } = new(...)`, which keeps what the args give
+it, and the command reads it from there: `Options.Times.Value`. The help lists the options in the order of
+the lines declaring them, the ones of a base class first, so declare them in the order they should appear.
+Every option has an optional short name, a long name and a description:
 
 - a `CommandOption` is a flag, requiring no args: `IsFound` says whether the args give it, like it does
   for every option;
@@ -205,11 +208,9 @@ public sealed class GreetCommandOptions : CommandOptionsBase
     ];
 }
 
-public sealed class GreetCommand : CommandBase
+[CommandDescription("Greet someone")]
+public sealed class GreetCommand : CommandWithOptionsBase<GreetCommandOptions>
 {
-    public override string Description => "Greet someone";
-    public override GreetCommandOptions Options { get; } = new();
-
     protected override Task ExecuteAsync(string[] commandArgs)
     {
         var greeting = $"Hello {Options.Name.Value}!";
@@ -246,11 +247,10 @@ Run 'tool greet -h' or 'tool greet --help' to print help.
 
 ### Arguments and their requirements
 
-The arguments of a command are a `CommandArgumentsBase`, held like the options, by the command overriding
-`Arguments` with their type: `public override LaterCommandArguments Arguments { get; } = new();`. A command
-can have options, arguments, both or neither. Every argument is a public property of the arguments,
-declared like the options, and the arguments take the args after the options in the order of the lines
-declaring them. Every `CommandArgument<T>` has a name and a description, and keeps its value in `Value`,
+The arguments of a command are a `CommandArgumentsBase`, declared like the options, by the command deriving
+from `CommandWithArgumentsBase<LaterCommandArguments>`, or from `CommandBase<TArguments, TOptions>` when it
+has options too. Every argument is a public property of the arguments, declared like the options, and the
+arguments take the args after the options in the order of the lines declaring them. Every `CommandArgument<T>` has a name and a description, and keeps its value in `Value`,
 converted to `T` with the invariant culture, and numbers without group separators (`1,5` is not a valid
 `double`, rather than 15): `T` is any type implementing `IParsable<T>`, like `string`, `int`, `double` or
 `Guid`. A `CommandEnumArgument<TEnum>` takes values of an enum type, by name or number like
@@ -272,11 +272,9 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 
 // tool clock later: the UTC time some hours from now, given as an argument.
-public sealed class LaterCommand(TimeProvider timeProvider) : CommandBase
+[CommandDescription("Print the UTC time some hours from now")]
+public sealed class LaterCommand(TimeProvider timeProvider) : CommandWithArgumentsBase<LaterCommandArguments>
 {
-    public override LaterCommandArguments Arguments { get; } = new();
-    public override string Description => "Print the UTC time some hours from now";
-
     protected override Task ExecuteAsync(string[] commandArgs)
     {
         IoService.WriteLine($"{timeProvider.GetUtcNow().AddHours(Arguments.Hours.Value):u}");
@@ -316,6 +314,35 @@ Argument requirements:
 Run 'tool clock later -h' or 'tool clock later --help' to print help.
 ```
 
+The arguments and the options write their own section of the help. A class overriding `AppendHelp` adds to
+it, like the format of a file that an argument names, and the arguments overriding `UsageHelpString` change
+how the usage line names them.
+
+### Read what a parent command holds
+
+A command is created by the command before it in the path, which is its `ParentCommand`: the instance that
+was executed, with the options the args set. `GetParentCommand<TCommand>()` goes up from it to the nearest
+command of a type, so a sub command reads the options of a command above it, or what that command worked
+out before dispatching, with nothing added to its constructor. The command a run starts from has no parent
+command, like one run alone in a test: `GetParentCommand` then throws `InvalidOperationException`.
+
+```csharp
+using Etherna.CliHelper.Commands.Models;
+using System.Threading.Tasks;
+
+// tool profile: reads an option of the root command.
+[CommandDescription("Print the settings profile in use", PrintHelpWithNoArgs = false)]
+public sealed class ProfileCommand : CommandBase
+{
+    protected override Task ExecuteAsync(string[] commandArgs)
+    {
+        var profile = GetParentCommand<ToolCommand>().Options.Profile.Value;
+        IoService.WriteLine(profile ?? "default");
+        return Task.CompletedTask;
+    }
+}
+```
+
 ### Paths read outside of a shell
 
 A shell expands a leading `~` to the home directory before the application starts, so a path in the args
@@ -349,7 +376,7 @@ differently from them.
 `AddCliHelper` registers the command manager with the io service, and returns the configuration of the
 root commands: `AddCommand` adds a command, with a delegate adding its sub commands, and chains to add
 more commands at the same level. Then the root command is resolved from the container and run on the
-args.
+args: `RunAsync` parses them, and prints the help they ask for or executes the path of commands.
 
 ```csharp
 using Etherna.CliHelper;
@@ -364,7 +391,8 @@ services.AddCliHelper<ConsoleIoService>()
         .AddCommand<ClockCommand>(clock => clock
             .AddCommand<NowCommand>()
             .AddCommand<LaterCommand>())
-        .AddCommand<GreetCommand>());
+        .AddCommand<GreetCommand>()
+        .AddCommand<ProfileCommand>());
 
 await using var serviceProvider = services.BuildServiceProvider();
 var ioService = serviceProvider.GetRequiredService<IIoService>();
@@ -388,7 +416,8 @@ the args, like `tool clock: 'tomorrow' is not a valid command.`. The violated re
 are written through `IIoService.WriteError` before it, which `ConsoleIoService` writes on the standard
 error, like the errors the program writes with `WriteErrorLine`: `tool greet --times 0 > out.txt` leaves
 `out.txt` empty and shows them on the terminal. A mistake of the application, like two commands of a path
-defining the same option name, throws `InvalidOperationException` instead.
+defining the same option name, throws `InvalidOperationException` instead: `AddCommand` throws it for a
+command declaring no description.
 
 ```text
 $ tool
@@ -398,8 +427,9 @@ A sample command line tool
 Usage:  tool [OPTIONS] COMMAND
 
 Commands:
-  clock    Tell the time
-  greet    Greet someone
+  clock      Tell the time
+  greet      Greet someone
+  profile    Print the settings profile in use
 
 Options:
   -p, --profile string    Settings profile to use
@@ -411,6 +441,8 @@ $ tool greet -sn Ada
 HELLO ADA!
 $ tool time now -p work
 2026-11-26 17:16:42Z
+$ tool -p work profile
+work
 $ tool clock later 3
 2026-11-26 20:16:42Z
 $ tool clock later 99
@@ -428,49 +460,46 @@ $ tool clock tomorrow
 tool clock: 'tomorrow' is not a valid command.
 ```
 
-### Read root options before building the container
+### Configure the services from the args
 
-When a service registration depends on a root option, `CommandOptionsBase.ParseArgs` reads it before the
-container exists. It parses only the options at the start of the args, against those options alone, and
-verifies their requirements: a root option needed here goes right after the program name
-(`tool -p work clock now`), while `RunAsync` accepts it anywhere after the root. Anything else at the
-start, like a help request, throws `ArgumentException`: ignore it there, since `RunAsync` parses the
-args again and reports the real mistakes.
+When a service is configured from an option or an argument, like a client built with the url the args
+give, `Parse` reads the args before the container exists: it resolves the path of commands, sets the
+options of every command of the path and the arguments of the last one, and verifies them, with no command
+created. It accepts the options wherever `RunAsync` does, so `tool clock now -p work` gives the profile
+too, and a mistake of the user throws the same `ArgumentException`, once. The application reads what it
+needs with `GetOptions` and `GetArguments`, registers its services, builds the container, and executes the
+parsed command line with `ICommandManager.ExecuteAsync`, which prints the help the args ask for, or creates
+and executes the commands of the path.
 
 ```csharp
 using Etherna.CliHelper;
+using Etherna.CliHelper.Commands;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 
-// Read the profile before building the container, which needs it for a registration.
-var rootOptions = new ToolCommandOptions();
-try
-{
-    rootOptions.ParseArgs(args, new ConsoleIoService());
-}
-catch (ArgumentException)
-{
-    // Something else than a root option at the start, like a help request:
-    // RunAsync parses the args again, and reports the real mistakes.
-}
-
+var ioService = new ConsoleIoService();
 var services = new ServiceCollection();
-services.AddSingleton(new ToolSettings(rootOptions.Profile.Value));
-services.AddSingleton(TimeProvider.System);
-services.AddCliHelper<ConsoleIoService>()
+var commands = services.AddCliHelper<ConsoleIoService>()
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
             .AddCommand<NowCommand>()
             .AddCommand<LaterCommand>())
-        .AddCommand<GreetCommand>());
-
-await using var serviceProvider = services.BuildServiceProvider();
-var ioService = serviceProvider.GetRequiredService<IIoService>();
+        .AddCommand<GreetCommand>()
+        .AddCommand<ProfileCommand>());
 
 try
 {
-    await serviceProvider.GetRequiredService<ToolCommand>().RunAsync(args);
+    // Parse the args: it needs no container, and creates no command.
+    var commandLine = commands.Parse<ToolCommand>(args, ioService);
+
+    // Configure the services with what the args give.
+    services.AddSingleton(new ToolSettings(commandLine.GetOptions<ToolCommandOptions>().Profile.Value));
+    services.AddSingleton(TimeProvider.System);
+
+    // Build the container, and execute the commands of the path.
+    await using var serviceProvider = services.BuildServiceProvider();
+    await serviceProvider.GetRequiredService<ICommandManager>().ExecuteAsync(commandLine);
     return 0;
 }
 catch (ArgumentException e)
@@ -484,7 +513,12 @@ public sealed record ToolSettings(string? Profile);
 ```
 
 The commands then receive the settings through their constructors, like `NowCommand` receives the
-`TimeProvider`.
+`TimeProvider`. When the args ask for a help, `IsHelpRequested` says so: the options are then the ones
+found before the request, not verified, and a configuration needing them complete is skipped there.
+
+Prefer a service that reads its settings when it is used to one configured when it is registered: no
+parse before the container is needed then. `RunAsync` executes the root command before any sub command,
+and the services they depend on, are created, so the root sets from its options what those services read.
 
 ## Supported frameworks
 

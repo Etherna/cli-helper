@@ -17,6 +17,7 @@ using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -46,6 +47,49 @@ namespace Etherna.CliHelper.Commands.Models
         /// The requirements the arguments have to satisfy, verified after the args are parsed. None by default.
         /// </summary>
         public virtual IEnumerable<ArgumentRequirementBase> Requirements => [];
+
+        // Protected properties.
+        /// <summary>
+        /// The arguments in the usage line of the help of their command, like <c>SOURCE [OUTPUT_DIR]</c>.
+        /// </summary>
+        protected internal virtual string UsageHelpString =>
+            string.Join(' ', Definitions.Select(a => (a.IsOptional, a.IsVariadic) switch
+            {
+                (false, false) => a.Name,
+                (false, true) => $"{a.Name} [{a.Name} ...]",
+                (true, false) => $"[{a.Name}]",
+                (true, true) => $"[{a.Name} ...]"
+            }));
+
+        // Protected methods.
+        /// <summary>
+        /// Append the help of the arguments to the help of their command, after its sub commands and before its
+        /// options: every argument with its type and its description.
+        /// </summary>
+        /// <param name="strBuilder">The builder of the help</param>
+        protected internal virtual void AppendHelp(StringBuilder strBuilder)
+        {
+            ArgumentNullException.ThrowIfNull(strBuilder);
+
+            var arguments = Definitions.ToArray();
+            if (arguments.Length == 0)
+                return;
+
+            var argumentLabels = arguments
+                .Select(a => $"{a.Name} {a.ValueType.Name.ToLower(CultureInfo.InvariantCulture)}")
+                .ToArray();
+
+            strBuilder.AppendLine("Arguments:");
+            var descriptionShift = argumentLabels.Max(l => l.Length) + 4;
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                strBuilder.Append("  ");
+                strBuilder.Append(argumentLabels[i]);
+                strBuilder.Append(' ', descriptionShift - argumentLabels[i].Length);
+                strBuilder.AppendLine(arguments[i].Description);
+            }
+            strBuilder.AppendLine();
+        }
 
         // Helpers.
         /// <summary>

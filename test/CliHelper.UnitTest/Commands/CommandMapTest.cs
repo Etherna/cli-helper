@@ -16,6 +16,7 @@
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 using System;
 using Xunit;
 
@@ -25,98 +26,68 @@ namespace Etherna.CliHelper.Commands
     {
         // Internal classes.
         [CommandAlias("-r")]
-        private sealed class BadRootCommand : CommandBase
-        {
-            public override string Description => "Root with an invalid alias";
-        }
+        [CommandDescription("Root with an invalid alias")]
+        private sealed class BadRootCommand : CommandBase;
 
-        private sealed class BatchCommand : CommandBase
-        {
-            public override string Description => "Batches";
-        }
+        [CommandDescription("Batches")]
+        private sealed class BatchCommand : CommandBase;
 
         [CommandAlias("-x")]
-        private sealed class DashCommand : CommandBase
-        {
-            public override string Description => "Alias starting with a dash";
-        }
+        [CommandDescription("Alias starting with a dash")]
+        private sealed class DashCommand : CommandBase;
 
         [CommandAlias("ls")]
-        private sealed class DirCommand : CommandBase
-        {
-            public override string Description => "Alias of list";
-        }
+        [CommandDescription("Alias of list")]
+        private sealed class DirCommand : CommandBase;
 
         [CommandAlias("")]
-        private sealed class EmptyCommand : CommandBase
-        {
-            public override string Description => "Empty alias";
-        }
+        [CommandDescription("Empty alias")]
+        private sealed class EmptyCommand : CommandBase;
 
         [CommandAlias("ls")]
-        private sealed class ListCommand : CommandBase
-        {
-            public override string Description => "List";
-        }
+        [CommandDescription("List")]
+        private sealed class ListCommand : CommandBase;
 
-        private sealed class LsCommand : CommandBase
-        {
-            public override string Description => "Name of an alias of list";
-        }
+        [CommandDescription("Name of an alias of list")]
+        private sealed class LsCommand : CommandBase;
 
         private static class OtherCommands
         {
-            public sealed class ListCommand : CommandBase
-            {
-                public override string Description => "Another list";
-            }
+            [CommandDescription("Another list")]
+            public sealed class ListCommand : CommandBase;
 
-            public sealed class LsCommand : CommandBase
-            {
-                public override string Description => "Another ls";
-            }
+            [CommandDescription("Another ls")]
+            public sealed class LsCommand : CommandBase;
         }
 
-        private sealed class PinCommand : CommandBase
-        {
-            public override string Description => "Pins";
-        }
+        [CommandDescription("Pins")]
+        private sealed class PinCommand : CommandBase;
 
-        private sealed class RootCommand : CommandBase
-        {
-            public override string Description => "Root";
-        }
+        private sealed class PlainCommand : CommandBase;
+
+        [CommandDescription("Root")]
+        private sealed class RootCommand : CommandBase;
 
         [CommandAlias("self")]
-        private sealed class SelfCommand : CommandBase
-        {
-            public override string Description => "Alias equal to its name";
-        }
+        [CommandDescription("Alias equal to its name")]
+        private sealed class SelfCommand : CommandBase;
 
         [CommandAlias("list")]
-        private sealed class ShowCommand : CommandBase
-        {
-            public override string Description => "Alias equal to the name of list";
-        }
+        [CommandDescription("Alias equal to the name of list")]
+        private sealed class ShowCommand : CommandBase;
 
         [CommandAlias("a b")]
-        private sealed class SpaceCommand : CommandBase
-        {
-            public override string Description => "Alias with a space";
-        }
+        [CommandDescription("Alias with a space")]
+        private sealed class SpaceCommand : CommandBase;
 
         [CommandAlias("tw")]
         [CommandAlias("tw")]
-        private sealed class TwiceCommand : CommandBase
-        {
-            public override string Description => "Alias declared twice";
-        }
+        [CommandDescription("Alias declared twice")]
+        private sealed class TwiceCommand : CommandBase;
 
         [CommandAlias("Up")]
-        private sealed class UpperCommand : CommandBase
-        {
-            public override string Description => "Uppercase alias";
-        }
+        [CommandDescription("Uppercase alias")]
+        private sealed class UpperCommand : CommandBase;
 
         // Tests.
         // Names and aliases are verified among the sub commands of the same command only.
@@ -138,6 +109,20 @@ namespace Etherna.CliHelper.Commands
 
             // Assert.
             Assert.Null(exception);
+        }
+
+        [Fact]
+        public void AddCommandRejectsACommandDeclaringNoDescription()
+        {
+            // Setup.
+            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+
+            // Action and assert.
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => configuration.AddCommand<RootCommand>(root => root.AddCommand<PlainCommand>()));
+            Assert.Equal(
+                "Command 'root plain' declares no description: add [CommandDescription(\"...\")] to PlainCommand",
+                exception.Message);
         }
 
         [Fact]
@@ -206,6 +191,52 @@ namespace Etherna.CliHelper.Commands
             var exception = Assert.Throws<InvalidOperationException>(
                 () => configuration.AddCommand<RootCommand>(addSubCommands));
             Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Fact]
+        public void ParseRejectsACommandOutOfItsSubTree()
+        {
+            // Setup.
+            var batchConfiguration = BuildBatchConfiguration();
+
+            // Action and assert.
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => batchConfiguration.Parse<PinCommand>([], Mock.Of<IIoService>()));
+            Assert.Equal(
+                "Command type PinCommand is neither command 'root batch' nor one of the commands below it",
+                exception.Message);
+        }
+
+        [Fact]
+        public void ParseStartsFromACommandOfItsSubTree()
+        {
+            // Setup.
+            var batchConfiguration = BuildBatchConfiguration();
+
+            // Action.
+            var fromBatch = batchConfiguration.Parse<BatchCommand>(["ls"], Mock.Of<IIoService>());
+            var fromLs = batchConfiguration.Parse<LsCommand>([], Mock.Of<IIoService>());
+
+            // Assert.
+            Assert.Equal([typeof(BatchCommand), typeof(LsCommand)], fromBatch.CommandPathTypes);
+            Assert.Equal([typeof(LsCommand)], fromLs.CommandPathTypes);
+        }
+
+        // Helpers.
+        // The configuration of the sub commands of a command is its map: root batch, with ls below it.
+        private static ICommandManagerConfiguration BuildBatchConfiguration()
+        {
+            ICommandManagerConfiguration batchConfiguration = null!;
+            new ServiceCollection().AddCliHelper<ConsoleIoService>()
+                .AddCommand<RootCommand>(root => root
+                    .AddCommand<BatchCommand>(batch =>
+                    {
+                        batchConfiguration = batch;
+                        batch.AddCommand<LsCommand>();
+                    })
+                    .AddCommand<PinCommand>());
+
+            return batchConfiguration;
         }
     }
 }

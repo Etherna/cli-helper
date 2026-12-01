@@ -17,12 +17,9 @@ using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
 {
-    internal sealed class RepeatCommand : CommandBase
+    [CommandDescription("Repeat words")]
+    internal sealed class RepeatCommand : CommandWithArgumentsBase<RepeatCommandArguments>
     {
-        // Properties.
-        public override RepeatCommandArguments Arguments { get; } = new();
-        public override string Description => "Repeat words";
-
         // Protected methods.
         protected override Task ExecuteAsync(string[] commandArgs)
         {
