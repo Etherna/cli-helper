@@ -32,11 +32,13 @@ jobs:
       - name: Build with dotnet
         run: dotnet build --configuration Release
 
+      # Test and pack the build of the step before: building again would run GitVersion again for every
+      # target framework.
       - name: Run unit tests
-        run: dotnet test --configuration Release
+        run: dotnet test --configuration Release --no-build
 
       - name: Generate nuget package
-        run: dotnet pack --configuration Release -o nupkg
+        run: dotnet pack --configuration Release --no-build -o nupkg
 
       - name: Push packages
         run: dotnet nuget push './nupkg/*.nupkg' --api-key ${{secrets.NUGET_ETHERNA_APIKEY}} --source https://nuget.etherna.io/v3/index.json

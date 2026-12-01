@@ -38,11 +38,13 @@ jobs:
       - name: Build with dotnet
         run: dotnet build --configuration Release
 
+      # Test and pack the build of the step before: building again would run GitVersion again for every
+      # target framework.
       - name: Run unit tests
-        run: dotnet test --configuration Release
+        run: dotnet test --configuration Release --no-build
 
       - name: Generate nuget package
-        run: dotnet pack --configuration Release -o nupkg
+        run: dotnet pack --configuration Release --no-build -o nupkg
 
       # The issued key lives one hour: request it next to the push that spends it.
       - name: Login to NuGet
