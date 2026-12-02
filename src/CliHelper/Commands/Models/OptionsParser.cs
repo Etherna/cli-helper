@@ -12,12 +12,10 @@
 // You should have received a copy of the GNU Lesser General Public License along with Cli Helper.
 // If not, see <https://www.gnu.org/licenses/>.
 
-using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 
 namespace Etherna.CliHelper.Commands.Models
 {
@@ -103,23 +101,23 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         /// <summary>
-        /// Verify the requirements of every owner on its parsed options, reporting all the violated ones
+        /// Verify the requirements of every owner on its parsed options
         /// </summary>
-        public void ValidateRequirements(IIoService ioService)
+        /// <param name="commandPathNames">The commands path resolved from the args, starting the error message,
+        /// or null when the options are parsed out of a path</param>
+        /// <exception cref="ArgumentException">Some requirements are violated: the message lists all of
+        /// them, a line each</exception>
+        public void ValidateRequirements(string? commandPathNames)
         {
             var optionErrors = owners.SelectMany(o => o.Options.Requirements.SelectMany(
                 r => r.ValidateOptions(o.Options, o.ParsedOptions))).ToArray();
             if (optionErrors.Length == 0)
                 return;
-            
-            var errorStrBuilder = new StringBuilder();
-            errorStrBuilder.AppendLine("Invalid options:");
-            foreach (var error in optionErrors)
-                errorStrBuilder.AppendLine("  " + error.Message);
 
-            ioService.WriteError(errorStrBuilder.ToString());
-
-            throw new ArgumentException("Errors with command options");
+            var errorPrefix = commandPathNames is null ? "" : commandPathNames + ": ";
+            throw new ArgumentException(string.Join(
+                Environment.NewLine,
+                [errorPrefix + "invalid options:", .. optionErrors.Select(e => "  " + e.Message)]));
         }
         
         // Helpers.

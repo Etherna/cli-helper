@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
-using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
@@ -61,16 +60,15 @@ namespace Etherna.CliHelper.Commands
         }
 
         /// <inheritdoc/>
-        public ParsedCommandLine Parse<TCommand>(string[] args, IIoService ioService)
+        public ParsedCommandLine Parse<TCommand>(string[] args)
             where TCommand : CommandBase
         {
             ArgumentNullException.ThrowIfNull(args);
-            ArgumentNullException.ThrowIfNull(ioService);
 
             if (!_allCommandMaps.TryGetValue(typeof(TCommand), out var commandMap))
                 throw new InvalidOperationException($"Unregistered command type {typeof(TCommand).Name}");
 
-            return CommandLineParser.Parse(commandMap, args, ioService);
+            return CommandLineParser.Parse(commandMap, args);
         }
 
         // Helpers.

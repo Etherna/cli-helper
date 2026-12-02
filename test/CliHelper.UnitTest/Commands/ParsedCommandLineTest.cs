@@ -15,7 +15,6 @@
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using System;
 using Xunit;
 
@@ -86,6 +85,6 @@ namespace Etherna.CliHelper.Commands
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>()
                     .AddCommand<MoveCommand>())
-                .Parse<ToolCommand>(args, Mock.Of<IIoService>());
+                .Parse<ToolCommand>(args);
     }
 }

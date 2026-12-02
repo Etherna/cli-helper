@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
-using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -165,22 +164,20 @@ namespace Etherna.CliHelper.Commands
         /// </summary>
         /// <typeparam name="TCommand">The type of the command the args are parsed from</typeparam>
         /// <param name="args">Input args</param>
-        /// <param name="ioService">Where to report the violated requirements</param>
         /// <returns>The parsed command line</returns>
-        /// <exception cref="ArgumentException">The args are not valid, or they violate an option or argument
-        /// requirement. The message is meant for the user</exception>
+        /// <exception cref="ArgumentException">The args are not valid, or they violate option or argument
+        /// requirements, all of them listed in the message. The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">The command type is neither this command nor one below
         /// it, or a command of the path declares options or arguments not valid</exception>
-        public ParsedCommandLine Parse<TCommand>(string[] args, IIoService ioService)
+        public ParsedCommandLine Parse<TCommand>(string[] args)
             where TCommand : CommandBase
         {
             ArgumentNullException.ThrowIfNull(args);
-            ArgumentNullException.ThrowIfNull(ioService);
 
             var commandMap = FindCommandMap(typeof(TCommand)) ??
                 throw new InvalidOperationException(
                     $"Command type {typeof(TCommand).Name} is neither command '{PathNames}' nor one of the commands below it");
-            return CommandLineParser.Parse(commandMap, args, ioService);
+            return CommandLineParser.Parse(commandMap, args);
         }
 
         // Helpers.

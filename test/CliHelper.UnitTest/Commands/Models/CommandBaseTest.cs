@@ -334,14 +334,17 @@ namespace Etherna.CliHelper.Commands.Models
 
         public static TheoryData<string[], string> RequirementErrorArgs => new()
         {
-            { ["-i", "resource", "fund", "RES_ID"], JoinLines(
-                "Invalid options:",
+            { ["-i", "resource", "fund", "RES_ID"], string.Join(
+                Environment.NewLine,
+                "root resource fund: invalid options:",
                 "  --pin, --traffic at least one is required.") },             //leaf requirement
-            { ["--retries", "0", "resource", "fund", "-p", "RES_ID"], JoinLines(
-                "Invalid options:",
+            { ["--retries", "0", "resource", "fund", "-p", "RES_ID"], string.Join(
+                Environment.NewLine,
+                "root resource fund: invalid options:",
                 "  --retries has min value 1.") },                             //ancestor requirement
-            { ["resource", "fund", "--retries", "0", "RES_ID"], JoinLines(
-                "Invalid options:",
+            { ["resource", "fund", "--retries", "0", "RES_ID"], string.Join(
+                Environment.NewLine,
+                "root resource fund: invalid options:",
                 "  --retries has min value 1.",
                 "  --pin, --traffic at least one is required.") }              //both, root first
         };
@@ -677,15 +680,15 @@ namespace Etherna.CliHelper.Commands.Models
 
         [Theory]
         [MemberData(nameof(RequirementErrorArgs))]
-        public async Task RunAsyncVerifiesRequirementsOfThePathBeforeExecutingAnyCommand(string[] args, string expectedError)
+        public async Task RunAsyncVerifiesRequirementsOfThePathBeforeExecutingAnyCommand(string[] args, string expectedMessage)
         {
             // Action.
             var result = await RunAsync(args);
 
             // Assert.
             Assert.IsType<ArgumentException>(result.Exception);
-            Assert.Equal("Errors with command options", result.Exception.Message);
-            Assert.Equal(expectedError, result.Io.Error);
+            Assert.Equal(expectedMessage, result.Exception.Message);
+            Assert.Equal("", result.Io.Error); //reported once, by the exception
             Assert.False(result.Recorder.RootExecuted);
         }
 

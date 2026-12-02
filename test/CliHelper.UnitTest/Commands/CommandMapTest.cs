@@ -16,7 +16,6 @@
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using System;
 using Xunit;
 
@@ -201,7 +200,7 @@ namespace Etherna.CliHelper.Commands
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(
-                () => batchConfiguration.Parse<PinCommand>([], Mock.Of<IIoService>()));
+                () => batchConfiguration.Parse<PinCommand>([]));
             Assert.Equal(
                 "Command type PinCommand is neither command 'root batch' nor one of the commands below it",
                 exception.Message);
@@ -214,8 +213,8 @@ namespace Etherna.CliHelper.Commands
             var batchConfiguration = BuildBatchConfiguration();
 
             // Action.
-            var fromBatch = batchConfiguration.Parse<BatchCommand>(["ls"], Mock.Of<IIoService>());
-            var fromLs = batchConfiguration.Parse<LsCommand>([], Mock.Of<IIoService>());
+            var fromBatch = batchConfiguration.Parse<BatchCommand>(["ls"]);
+            var fromLs = batchConfiguration.Parse<LsCommand>([]);
 
             // Assert.
             Assert.Equal([typeof(BatchCommand), typeof(LsCommand)], fromBatch.CommandPathTypes);

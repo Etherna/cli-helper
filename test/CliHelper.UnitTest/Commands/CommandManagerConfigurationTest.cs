@@ -18,7 +18,6 @@ using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using Xunit;
 
 namespace Etherna.CliHelper.Commands
@@ -32,20 +31,6 @@ namespace Etherna.CliHelper.Commands
         //   └── status    runs with no args
         // The service collection it is registered on is never built into a container: the parse reads the
         // command types, and creates no command.
-        private sealed class CapturingIoService : IIoService
-        {
-            private readonly StringBuilder error = new();
-
-            public string Error => error.ToString();
-
-            public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
-            public string? ReadLine() => null;
-            public void Write(string? value) => throw new NotSupportedException();
-            public void WriteError(string value) => error.Append(value);
-            public void WriteErrorLine(string value) => error.AppendLine(value);
-            public void WriteLine(string? value = null) => throw new NotSupportedException();
-        }
-
         [CommandDescription("Copy a file")]
         private sealed class CopyCommand : CommandBase<CopyCommandArguments, CopyCommandOptions>;
 
@@ -89,17 +74,13 @@ namespace Etherna.CliHelper.Commands
         [InlineData("--retries", "0", "copy", "--help")] //with a violated requirement
         public void ParseAsksForTheHelpInsteadOfVerifyingTheArgs(params string[] args)
         {
-            // Setup.
-            var io = new CapturingIoService();
-
             // Action.
-            var commandLine = BuildConfiguration().Parse<ToolCommand>(args, io);
+            var commandLine = BuildConfiguration().Parse<ToolCommand>(args);
 
             // Assert.
             Assert.True(commandLine.IsHelpRequested);
             Assert.Equal([typeof(ToolCommand), typeof(CopyCommand)], commandLine.CommandPathTypes);
             Assert.Empty(commandLine.CommandArgs);
-            Assert.Equal("", io.Error);
         }
 
         [Fact]
@@ -107,10 +88,10 @@ namespace Etherna.CliHelper.Commands
         {
             // Setup.
             var configuration = BuildConfiguration();
-            var first = configuration.Parse<ToolCommand>(["-p", "work", "copy", "a.txt"], new CapturingIoService());
+            var first = configuration.Parse<ToolCommand>(["-p", "work", "copy", "a.txt"]);
 
             // Action.
-            var second = configuration.Parse<ToolCommand>(["copy", "-f", "b.txt"], new CapturingIoService());
+            var second = configuration.Parse<ToolCommand>(["copy", "-f", "b.txt"]);
 
             // Assert.
             Assert.Equal("work", first.GetOptions<ToolCommandOptions>().Profile.Value);
@@ -130,7 +111,7 @@ namespace Etherna.CliHelper.Commands
         public void ParseReadsTheOptionsOfThePathAndTheArgumentsOfItsLastCommand(params string[] args)
         {
             // Action.
-            var commandLine = BuildConfiguration().Parse<ToolCommand>(args, new CapturingIoService());
+            var commandLine = BuildConfiguration().Parse<ToolCommand>(args);
 
             // Assert.
             Assert.False(commandLine.IsHelpRequested);
@@ -150,7 +131,7 @@ namespace Etherna.CliHelper.Commands
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(
-                () => configuration.Parse<OrphanCommand>([], new CapturingIoService()));
+                () => configuration.Parse<OrphanCommand>([]));
             Assert.Equal("Unregistered command type OrphanCommand", exception.Message);
         }
 
@@ -166,24 +147,22 @@ namespace Etherna.CliHelper.Commands
 
             // Action and assert.
             var exception = Assert.Throws<ArgumentException>(
-                () => configuration.Parse<ToolCommand>(args, new CapturingIoService()));
+                () => configuration.Parse<ToolCommand>(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
         [Fact]
-        public void ParseReportsTheViolatedRequirementsOnTheIoService()
+        public void ParseListsTheViolatedRequirementsInTheException()
         {
             // Setup.
             var configuration = BuildConfiguration();
-            var io = new CapturingIoService();
 
             // Action and assert.
             var exception = Assert.Throws<ArgumentException>(
-                () => configuration.Parse<ToolCommand>(["status", "--retries", "0"], io));
-            Assert.Equal("Errors with command options", exception.Message);
+                () => configuration.Parse<ToolCommand>(["status", "--retries", "0"]));
             Assert.Equal(
-                $"Invalid options:{Environment.NewLine}  --retries has min value 1.{Environment.NewLine}",
-                io.Error);
+                $"tool status: invalid options:{Environment.NewLine}  --retries has min value 1.",
+                exception.Message);
         }
 
         // The path starts from the command the args are parsed from: the options of the commands above it are
@@ -195,19 +174,19 @@ namespace Etherna.CliHelper.Commands
             var configuration = BuildConfiguration();
 
             // Action.
-            var commandLine = configuration.Parse<CopyCommand>(["-f", "a.txt"], new CapturingIoService());
+            var commandLine = configuration.Parse<CopyCommand>(["-f", "a.txt"]);
 
             // Assert.
             Assert.Equal([typeof(CopyCommand)], commandLine.CommandPathTypes);
             Assert.True(commandLine.GetOptions<CopyCommandOptions>().Force.IsFound);
             var exception = Assert.Throws<ArgumentException>(
-                () => configuration.Parse<CopyCommand>(["-p", "work", "a.txt"], new CapturingIoService()));
+                () => configuration.Parse<CopyCommand>(["-p", "work", "a.txt"]));
             Assert.Equal("tool copy: '-p' is not a valid option.", exception.Message);
         }
 
         // Helpers.
         private static ICommandManagerConfiguration BuildConfiguration() =>
-            new ServiceCollection().AddCliHelper<CapturingIoService>()
+            new ServiceCollection().AddCliHelper<ConsoleIoService>()
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>()
                     .AddCommand<StatusCommand>());
