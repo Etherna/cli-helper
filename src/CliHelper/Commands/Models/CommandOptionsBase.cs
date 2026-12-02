@@ -49,13 +49,15 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Methods.
         /// <summary>
-        /// Parse the options at the start of args, against these options alone.
+        /// Parse the options at the start of args, against these options alone, up to the first arg that is not
+        /// an option: a dash alone and a dash followed by a digit, like "-3", are not. A "--" ends the options,
+        /// and is counted with them.
         /// Short options compose POSIX style: "-ab" is "-a -b", and an option requiring args ends the group,
         /// taking the rest of it as its first arg ("-nvalue", "-anvalue"), or the following args when nothing
         /// is left ("-an value").
         /// </summary>
         /// <param name="args">Input args</param>
-        /// <returns>Found option args counter</returns>
+        /// <returns>Found option args counter, the "--" ending them included</returns>
         /// <exception cref="ArgumentException">The args are not valid options, or they violate requirements,
         /// all of them listed in the message. The message is meant for the user, and names no commands path:
         /// these options are parsed out of one</exception>
@@ -70,8 +72,10 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Parse options.
             var parsedArgsCount = 0;
-            while (parsedArgsCount < args.Length && args[parsedArgsCount].StartsWith('-'))
+            while (parsedArgsCount < args.Length && OptionsParser.IsOption(args[parsedArgsCount]))
                 parsedArgsCount = optionsParser.ParseOption(args, parsedArgsCount, null);
+            if (parsedArgsCount < args.Length && args[parsedArgsCount] == "--")
+                parsedArgsCount++;
 
             // Verify option requirements.
             optionsParser.ValidateRequirements(null);

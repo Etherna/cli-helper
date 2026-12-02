@@ -48,7 +48,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   beside the one of its type (`tool time now`). Help and errors keep naming it by its name.
 - **POSIX style options** — short and long names (`-n`, `--name`), composed short options (`-sn Ada` is
   `-s -n Ada`), and the options of every command of the path accepted anywhere after the command defining
-  them, before the command args.
+  them, among the command args too. `--` ends the options.
 - **Options declared as properties** — every option is a property holding its definition, which keeps
   the value the args give it, converted to its type: `Options.Times.Value` is an `int`.
 - **Declarative option requirements** — required options, mutually exclusive and forbidden options,
@@ -179,6 +179,12 @@ Every option has an optional short name, a long name and a description:
   number of one of its values. A number the enum doesn't define is not valid;
 - a `CommandConvertedOption<T>` requires an arg that the application converts with a function: for a type
   with no `IParsable<T>` implementation, or a conversion of its own.
+
+A short name is a dash and a letter, a long name two dashes and letters, digits or dashes. The options of a
+command go anywhere after it in the args, among and after its arguments too: `tool clock later 3 -p work`
+uses the `work` profile. `--` ends the options, and every arg after it is an argument, whatever it starts
+with, like a file name starting with a dash. A dash alone and a dash followed by a digit, like the negative
+number `-3`, are arguments, not options.
 
 An arg that can't be converted throws `ArgumentException`, like
 `tool greet: 'two' is not a valid int32 for --times.`. The function of a `CommandConvertedOption<T>` throws

@@ -327,7 +327,8 @@ namespace Etherna.CliHelper.Commands.Models
             { ["resource", "fund"], FundHelp },                   //nothing follows the leaf
             { ["resource", "fund", "--help"], FundHelp },
             { ["resource", "fund", "-p", "-h"], FundHelp },       //after options
-            { ["resource", "-h", "fund", "-p"], ResourceHelp }    //help of the command reached so far
+            { ["resource", "-h", "fund", "-p"], ResourceHelp },   //help of the command reached so far
+            { ["resource", "fund", "-p", "RES_ID", "-h"], FundHelp } //among the command args
         };
 
         // The headers and the names the user types are colored, the rest of the help is not.
@@ -363,7 +364,9 @@ namespace Etherna.CliHelper.Commands.Models
             { ["resource", "fund", "-p", "-k", "KEY", "-i", "RES_ID"] }, //all after the last command
             { ["resource", "-i", "fund", "-k", "KEY", "-p", "RES_ID"] }, //mixed
             { ["resource", "fund", "-pi", "-kKEY", "RES_ID"] },          //composed across commands
-            { ["resource", "fund", "--api-key", "KEY", "--ignore-update", "--pin", "RES_ID"] } //long names
+            { ["resource", "fund", "--api-key", "KEY", "--ignore-update", "--pin", "RES_ID"] }, //long names
+            { ["resource", "fund", "RES_ID", "-p", "-k", "KEY", "-i"] }, //all after the command args
+            { ["-i", "resource", "fund", "RES_ID", "-pk", "KEY"] }       //composed, after the command args
         };
 
         public static TheoryData<string[], string> RequirementErrorArgs => new()
@@ -478,7 +481,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         [Theory]
         [InlineData(new[] { "echo" }, new string[0])]
-        [InlineData(new[] { "-i", "echo", "a", "-b" }, new[] { "a", "-b" })]
+        [InlineData(new[] { "-i", "echo", "a", "--", "-b" }, new[] { "a", "-b" })]
         public async Task RunAsyncExecutesALeafNotPrintingHelpWithNoArgs(string[] args, string[] expectedArgs)
         {
             // Action.
@@ -518,18 +521,6 @@ namespace Etherna.CliHelper.Commands.Models
             var recorder = provider.GetRequiredService<ExecutionRecorder>();
             Assert.Equal(cancellation.Token, recorder.RootCancellationToken);
             Assert.Equal(cancellation.Token, recorder.FundCancellationToken);
-        }
-
-        [Fact]
-        public async Task RunAsyncKeepsOptionsAfterCommandArgsAsArgs()
-        {
-            // Action.
-            var result = await RunAsync("resource", "fund", "-p", "RES_ID", "-k", "KEY");
-
-            // Assert.
-            Assert.Null(result.Exception);
-            Assert.Null(result.Recorder.RootApiKey);
-            Assert.Equal(new[] { "RES_ID", "-k", "KEY" }, result.Recorder.FundArgs);
         }
 
         [Fact]
@@ -677,6 +668,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "unknown" }, "root: 'unknown' is not a valid command.")]
         [InlineData(new[] { "resource", "unknown" }, "root resource: 'unknown' is not a valid command.")]
         [InlineData(new[] { "r", "unknown" }, "root resource: 'unknown' is not a valid command.")]
+        [InlineData(new[] { "unknown", "echo" }, "root: 'unknown' is not a valid command.")] //a command name after a command arg is an arg
         public async Task RunAsyncRejectsInvalidSubCommandsOnDispatch(string[] args, string expectedMessage)
         {
             // Action.
@@ -729,6 +721,24 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.False(result.Recorder.RootExecuted);
             Assert.True(result.Recorder.FundPin);
             Assert.Equal(new[] { "RES_ID" }, result.Recorder.FundArgs);
+        }
+
+        [Theory]
+        [InlineData(new[] { "resource", "fund", "-p", "RES_ID", "--", "-k", "KEY" }, new[] { "RES_ID", "-k", "KEY" }, null)] //after the end of the options
+        [InlineData(new[] { "resource", "fund", "-p", "--", "--" }, new[] { "--" }, null)]                                   //a second end of the options
+        [InlineData(new[] { "resource", "fund", "-p", "-", "-3", "-0.5", "-k", "KEY" }, new[] { "-", "-3", "-0.5" }, "KEY")] //a dash alone, and negative numbers
+        public async Task RunAsyncTakesAsCommandArgsTheDashedArgsThatAreNotOptions(
+            string[] args,
+            string[] expectedFundArgs,
+            string? expectedApiKey)
+        {
+            // Action.
+            var result = await RunAsync(args);
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.Equal(expectedFundArgs, result.Recorder.FundArgs);
+            Assert.Equal(expectedApiKey, result.Recorder.RootApiKey);
         }
 
         [Theory]

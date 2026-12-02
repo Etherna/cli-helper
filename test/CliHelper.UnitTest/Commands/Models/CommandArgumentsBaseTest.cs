@@ -388,7 +388,12 @@ namespace Etherna.CliHelper.Commands.Models
             { ["numbers", "0.10000000000000000001", "1", "1"], string.Join(
                 Environment.NewLine,
                 "root numbers: invalid arguments:",
-                "  D has max value 0.1.") }                   //equal to the bound as a double
+                "  D has max value 0.1.") },                  //equal to the bound as a double
+            { ["scale", "-1", "-0.5"], string.Join(
+                Environment.NewLine,
+                "root scale: invalid arguments:",
+                "  REPLICAS has min value 1.",
+                "  WEIGHT has value in range [0, 1].") }      //negative numbers are values, not options
         };
 
         // Tests.
@@ -535,7 +540,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "put", "-p", "two", "a" }, "root put: 'two' is not a valid int32 for COPIES.")]
         [InlineData(new[] { "get", "not-a-guid" }, "root get: 'not-a-guid' is not a valid guid for RESOURCE_ID.")]
         [InlineData(new[] { "get", ResourceId, "out", "extra" }, "root get: unexpected argument 'extra'.")]
-        [InlineData(new[] { "get", ResourceId, "out", "-p" }, "root get: unexpected argument '-p'.")] //options end before the args
+        [InlineData(new[] { "get", ResourceId, "out", "-p" }, "root get: '-p' is not a valid option.")] //an option among the args
         [InlineData(new[] { "scale", "2", "0.5", "heavy" }, "root scale: 'heavy' is not a valid double for WEIGHT.")]
         [InlineData(new[] { "scale", "2", "1,5" }, "root scale: '1,5' is not a valid double for WEIGHT.")] //no group separators: not 15
         [InlineData(new[] { "numbers", "1,5", "1", "1" }, "root numbers: '1,5' is not a valid decimal for D.")]
@@ -570,7 +575,9 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "put", "1", "a", "-p" }, new[] { "a", "-p" }, false)] //options end before the args
+        [InlineData(new[] { "put", "1", "a", "-p" }, new[] { "a" }, true)]          //an option after the values
+        [InlineData(new[] { "put", "1", "a", "-p", "b" }, new[] { "a", "b" }, true)] //an option among the values
+        [InlineData(new[] { "put", "1", "a", "--", "-p" }, new[] { "a", "-p" }, false)] //a value after the end of the options
         [InlineData(new[] { "put", "-p", "1", "a" }, new[] { "a" }, true)]
         [InlineData(new[] { "put", "1", "a,b" }, new[] { "a,b" }, false)] //group separators are refused only in numbers
         public async Task RunAsyncTakesTheRemainingArgsAsVariadicValues(string[] args, string[] expectedSources, bool expectedPin)

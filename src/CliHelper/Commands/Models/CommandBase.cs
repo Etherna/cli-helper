@@ -150,10 +150,11 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Run the command: parse the args from it, then print the help they ask for, or execute the path of
         /// commands they select. Args hold the sub commands to run, followed by the command args. The options of
-        /// every command of the path can be anywhere after the command defining them, and before the command
-        /// args. The options of the whole path, and the arguments of its last command, are parsed and verified
-        /// before any command is executed, and every sub command is created when the one before it dispatches to
-        /// it. Every command of the path receives the cancellation token in <see cref="ExecuteAsync"/>.
+        /// every command of the path can be anywhere after the command defining them, the command args included,
+        /// and "--" ends them: every arg after it is a command arg. The options of the whole path, and the
+        /// arguments of its last command, are parsed and verified before any command is executed, and every sub
+        /// command is created when the one before it dispatches to it. Every command of the path receives the
+        /// cancellation token in <see cref="ExecuteAsync"/>.
         /// </summary>
         /// <param name="args">Input args</param>
         /// <param name="cancellationToken">The token cancelling the run, handed to every command of the path. The
