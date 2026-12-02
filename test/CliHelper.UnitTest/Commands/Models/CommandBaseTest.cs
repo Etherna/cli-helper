@@ -19,6 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -56,7 +57,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Echo args", PrintHelpWithNoArgs = false)]
         private sealed class EchoCommand(ExecutionRecorder recorder) : CommandBase
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.EchoArgs = commandArgs;
                 return Task.CompletedTask;
@@ -69,6 +70,7 @@ namespace Etherna.CliHelper.Commands.Models
             public Type[]? CreatedCommandsAtRootExecution { get; set; }
             public string[]? EchoArgs { get; set; }
             public string[]? FundArgs { get; set; }
+            public CancellationToken FundCancellationToken { get; set; }
             public bool FundPin { get; set; }
             public bool FundTraffic { get; set; }
             public string? KeyApiKey { get; set; }
@@ -78,6 +80,7 @@ namespace Etherna.CliHelper.Commands.Models
             public bool ListHidden { get; set; }
             public string? RootApiKey { get; set; }
             public string[]? RootArgs { get; set; }
+            public CancellationToken RootCancellationToken { get; set; }
             public bool RootExecuted { get; set; }
             public bool RootIgnoreUpdate { get; set; }
         }
@@ -93,9 +96,10 @@ namespace Etherna.CliHelper.Commands.Models
                 recorder.CreatedCommands.Add(typeof(FundCommand));
             }
 
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.FundArgs = commandArgs;
+                recorder.FundCancellationToken = cancellationToken;
                 recorder.FundPin = Options.Pin.IsFound;
                 recorder.FundTraffic = Options.Traffic.IsFound;
                 return Task.CompletedTask;
@@ -116,7 +120,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Index things")]
         private sealed class IndexCommand : CommandWithOptionsBase<IndexCommandOptions>
         {
-            protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken) => Task.CompletedTask;
         }
 
         private sealed class IndexCommandOptions : CommandOptionsBase
@@ -128,7 +132,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Read the api key of the root", PrintHelpWithNoArgs = false)]
         private sealed class KeyCommand(ExecutionRecorder recorder) : CommandBase
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.KeyApiKey = GetParentCommand<RootCommand>().Options.ApiKey.Value;
                 for (var command = ParentCommand; command is not null; command = command.ParentCommand)
@@ -141,7 +145,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("List resources")]
         private sealed class ListCommand(ExecutionRecorder recorder) : CommandWithOptionsBase<ListCommandOptions>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.ListExecuted = true;
                 recorder.ListAll = Options.All.IsFound;
@@ -177,14 +181,15 @@ namespace Etherna.CliHelper.Commands.Models
             }
 
             // Reads its options before dispatching, like a root checking for updates.
-            protected override async Task ExecuteAsync(string[] commandArgs)
+            protected override async Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CreatedCommandsAtRootExecution = [.. recorder.CreatedCommands];
                 recorder.RootArgs = commandArgs;
+                recorder.RootCancellationToken = cancellationToken;
                 recorder.RootExecuted = true;
                 recorder.RootApiKey = Options.ApiKey.Value;
                 recorder.RootIgnoreUpdate = Options.IgnoreUpdate.IsFound;
-                await ExecuteSubCommandAsync(commandArgs);
+                await ExecuteSubCommandAsync(commandArgs, cancellationToken);
             }
         }
 
@@ -221,7 +226,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Tag things")]
         private sealed class TagCommand : CommandWithOptionsBase<TagCommandOptions>
         {
-            protected override Task ExecuteAsync(string[] commandArgs) => Task.CompletedTask;
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken) => Task.CompletedTask;
         }
 
         private sealed class TagCommandOptions : CommandOptionsBase
@@ -458,6 +463,24 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Null(result.Exception);
             Assert.Equal([typeof(ResourceCommand), typeof(RootCommand)], result.Recorder.KeyParentCommands);
             Assert.Equal("KEY", result.Recorder.KeyApiKey);
+        }
+
+        // The resource command in the middle executes with the default ExecuteAsync: it hands the token on too.
+        [Fact]
+        public async Task RunAsyncGivesTheCancellationTokenToEveryCommandOfThePath()
+        {
+            // Setup.
+            using var cancellation = new CancellationTokenSource();
+            await using var provider = BuildProvider();
+            var command = provider.GetRequiredService<ICommandManager>().CreateCommand<RootCommand>();
+
+            // Action.
+            await command.RunAsync(["resource", "fund", "-p", "RES_ID"], cancellation.Token);
+
+            // Assert.
+            var recorder = provider.GetRequiredService<ExecutionRecorder>();
+            Assert.Equal(cancellation.Token, recorder.RootCancellationToken);
+            Assert.Equal(cancellation.Token, recorder.FundCancellationToken);
         }
 
         [Fact]

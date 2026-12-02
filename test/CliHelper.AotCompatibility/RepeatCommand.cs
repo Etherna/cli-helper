@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -21,7 +22,7 @@ namespace Etherna.CliHelper.AotCompatibility
     internal sealed class RepeatCommand : CommandWithArgumentsBase<RepeatCommandArguments>
     {
         // Protected methods.
-        protected override Task ExecuteAsync(string[] commandArgs)
+        protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             var line = string.Join(' ', Arguments.Words.Values);
             for (var i = 0; i < Arguments.Times.Value; i++)

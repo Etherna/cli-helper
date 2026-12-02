@@ -19,6 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -61,7 +62,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Wait some time")]
         private sealed class DelayCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<DelayCommandArguments>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CommandArgs = commandArgs;
                 recorder.Delay = Arguments.Delay.Value;
@@ -111,7 +112,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Get a resource")]
         private sealed class GetCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<GetCommandArguments>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CommandArgs = commandArgs;
                 recorder.OutputDir = Arguments.OutputDir.Value;
@@ -163,7 +164,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Paint with a color")]
         private sealed class PaintCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<PaintCommandArguments>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.Color = Arguments.Color.Value;
                 return Task.CompletedTask;
@@ -179,7 +180,7 @@ namespace Etherna.CliHelper.Commands.Models
         private sealed class PutCommand(ExecutionRecorder recorder)
             : CommandBase<PutCommandArguments, PutCommandOptions>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CommandArgs = commandArgs;
                 recorder.Copies = Arguments.Copies.Value;
@@ -241,7 +242,7 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Scale a resource")]
         private sealed class ScaleCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<ScaleCommandArguments>
         {
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CommandArgs = commandArgs;
                 recorder.Replicas = Arguments.Replicas.Value;
