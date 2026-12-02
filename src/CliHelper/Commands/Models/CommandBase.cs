@@ -160,8 +160,8 @@ namespace Etherna.CliHelper.Commands.Models
         /// application owns its source, and decides what cancels it, like Ctrl+C or a timeout</param>
         /// <returns>The task of the run</returns>
         /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
-        /// missing argument, or they violate an option or argument requirement. The message is meant for the
-        /// user</exception>
+        /// missing argument, or they violate option or argument requirements, all of them listed in the message.
+        /// The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
         /// defined by one of its ancestors, or declares an option or an argument returning a new instance on
         /// every read or in an unknown order, or has a requirement referencing an option or an argument not its
@@ -171,7 +171,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             ArgumentNullException.ThrowIfNull(args);
 
-            var parsedCommandLine = CommandLineParser.Parse(CommandMap, args, IoService);
+            var parsedCommandLine = CommandLineParser.Parse(CommandMap, args);
             if (parsedCommandLine.IsHelpRequested)
             {
                 IoService.Write(CommandHelpWriter.Write(parsedCommandLine.Commands[^1].CommandMap));

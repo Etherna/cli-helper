@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models.ArgumentRequirements;
-using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -132,11 +131,12 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         /// <summary>
-        /// Parse the args against the arguments, then verify the requirements, reporting all the violated ones.
+        /// Parse the args against the arguments, then verify the requirements.
         /// </summary>
-        /// <exception cref="ArgumentException">An arg is missing, unexpected or not valid, or it violates a
-        /// requirement. The message is meant for the user</exception>
-        internal void ParseArgs(string[] args, string commandPathNames, IIoService ioService)
+        /// <exception cref="ArgumentException">An arg is missing, unexpected or not valid, or the values violate
+        /// requirements, all of them listed in the message, a line each. The message is meant for the
+        /// user</exception>
+        internal void ParseArgs(string[] args, string commandPathNames)
         {
             // Parse args, in the order of the definitions.
             List<ParsedArgument> parsedArguments = [];
@@ -167,14 +167,9 @@ namespace Etherna.CliHelper.Commands.Models
             if (argumentErrors.Length == 0)
                 return;
 
-            var errorStrBuilder = new StringBuilder();
-            errorStrBuilder.AppendLine("Invalid arguments:");
-            foreach (var error in argumentErrors)
-                errorStrBuilder.AppendLine("  " + error.Message);
-
-            ioService.WriteError(errorStrBuilder.ToString());
-
-            throw new ArgumentException("Errors with command arguments");
+            throw new ArgumentException(string.Join(
+                Environment.NewLine,
+                [$"{commandPathNames}: invalid arguments:", .. argumentErrors.Select(e => "  " + e.Message)]));
         }
     }
 }

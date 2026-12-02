@@ -360,21 +360,26 @@ namespace Etherna.CliHelper.Commands.Models
 
         public static TheoryData<string[], string> RequirementErrorArgs => new()
         {
-            { ["put", "6", "a"], JoinLines(
-                "Invalid arguments:",
+            { ["put", "6", "a"], string.Join(
+                Environment.NewLine,
+                "root put: invalid arguments:",
                 "  COPIES has max value 5.") },
-            { ["scale", "0"], JoinLines(
-                "Invalid arguments:",
+            { ["scale", "0"], string.Join(
+                Environment.NewLine,
+                "root scale: invalid arguments:",
                 "  REPLICAS has min value 1.") },
-            { ["scale", "2", "0.5", "1.5"], JoinLines(
-                "Invalid arguments:",
+            { ["scale", "2", "0.5", "1.5"], string.Join(
+                Environment.NewLine,
+                "root scale: invalid arguments:",
                 "  WEIGHT has value in range [0, 1].") },     //every value of a variadic argument
-            { ["scale", "0", "0.5", "1.5"], JoinLines(
-                "Invalid arguments:",
+            { ["scale", "0", "0.5", "1.5"], string.Join(
+                Environment.NewLine,
+                "root scale: invalid arguments:",
                 "  REPLICAS has min value 1.",
                 "  WEIGHT has value in range [0, 1].") },     //all of them
-            { ["numbers", "0.10000000000000000001", "1", "1"], JoinLines(
-                "Invalid arguments:",
+            { ["numbers", "0.10000000000000000001", "1", "1"], string.Join(
+                Environment.NewLine,
+                "root numbers: invalid arguments:",
                 "  D has max value 0.1.") }                   //equal to the bound as a double
         };
 
@@ -520,15 +525,15 @@ namespace Etherna.CliHelper.Commands.Models
 
         [Theory]
         [MemberData(nameof(RequirementErrorArgs))]
-        public async Task RunAsyncReportsEveryViolatedArgumentRequirement(string[] args, string expectedError)
+        public async Task RunAsyncReportsEveryViolatedArgumentRequirement(string[] args, string expectedMessage)
         {
             // Action.
             var result = await RunAsync(args);
 
             // Assert.
             Assert.IsType<ArgumentException>(result.Exception);
-            Assert.Equal("Errors with command arguments", result.Exception.Message);
-            Assert.Equal(expectedError, result.Io.Error);
+            Assert.Equal(expectedMessage, result.Exception.Message);
+            Assert.Equal("", result.Io.Error); //reported once, by the exception
             Assert.Null(result.Recorder.CommandArgs);
         }
 

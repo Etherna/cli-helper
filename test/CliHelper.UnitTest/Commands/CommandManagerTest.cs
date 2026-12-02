@@ -225,7 +225,7 @@ namespace Etherna.CliHelper.Commands
             var commandLine = services.AddCliHelper<CapturingIoService>()
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>())
-                .Parse<ToolCommand>(args, new CapturingIoService());
+                .Parse<ToolCommand>(args);
 
             return (services, commandLine);
         }

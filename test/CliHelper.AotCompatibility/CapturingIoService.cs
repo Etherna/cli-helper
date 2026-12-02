@@ -18,24 +18,23 @@ using System.Text;
 
 namespace Etherna.CliHelper.AotCompatibility
 {
-    // Records what the commands write, so the probe can check it instead of printing it.
+    // Records what the commands write, so the probe can check it instead of printing it. The library reports
+    // the mistakes of the args with exceptions: nothing writes an error.
     // It is registered through AddCliHelper<TIoService>, so the container builds it by reflection.
     internal sealed class CapturingIoService : IIoService
     {
         // Fields.
-        private readonly StringBuilder error = new();
         private readonly StringBuilder output = new();
 
         // Properties.
-        public string Error => error.ToString();
         public string Output => output.ToString();
 
         // Methods.
         public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
         public string? ReadLine() => null;
         public void Write(string? value) => output.Append(value);
-        public void WriteError(string value) => error.Append(value);
-        public void WriteErrorLine(string value) => error.AppendLine(value);
+        public void WriteError(string value) => throw new NotSupportedException();
+        public void WriteErrorLine(string value) => throw new NotSupportedException();
         public void WriteLine(string? value = null) => output.AppendLine(value);
     }
 }

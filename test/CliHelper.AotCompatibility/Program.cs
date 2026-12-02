@@ -73,10 +73,10 @@ namespace Etherna.CliHelper.AotCompatibility
 
         private static async Task<string> VerifyArgumentErrorsAsync()
         {
-            var (io, exception) = await RunAsync("tools", "repeat", "0", "hi").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "Errors with command arguments" })
-                throw new InvalidOperationException("Invalid arguments were accepted.", exception);
-            Require(io.Error, "TIMES has min value 1.");
+            var (_, exception) = await RunAsync("tools", "repeat", "0", "hi").ConfigureAwait(false);
+            if (exception is null)
+                throw new InvalidOperationException("Invalid arguments were accepted.");
+            Require(exception.Message, "TIMES has min value 1.");
 
             (_, exception) = await RunAsync("tools", "repeat", "two", "hi").ConfigureAwait(false);
             if (exception is not ArgumentException { Message: "root tools repeat: 'two' is not a valid int32 for TIMES." })
@@ -168,12 +168,12 @@ namespace Etherna.CliHelper.AotCompatibility
 
         private static async Task<string> VerifyOptionRequirementsAsync()
         {
-            var (io, exception) = await RunAsync("greet", "--times", "0").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "Errors with command options" })
-                throw new InvalidOperationException("Invalid options were accepted.", exception);
+            var (_, exception) = await RunAsync("greet", "--times", "0").ConfigureAwait(false);
+            if (exception is null)
+                throw new InvalidOperationException("Invalid options were accepted.");
 
-            Require(io.Error, "--name is required.");
-            Require(io.Error, "--times has min value 1.");
+            Require(exception.Message, "--name is required.");
+            Require(exception.Message, "--times has min value 1.");
 
             return "rejected invalid options, reporting every requirement violated";
         }
@@ -211,7 +211,7 @@ namespace Etherna.CliHelper.AotCompatibility
             // Parse the args with no container, and configure a service from the option of a command.
             var services = new ServiceCollection();
             var commandLine = AddCommandTree(services)
-                .Parse<RootCommand>(["stamp", "print", "-m", "#", "hello"], new CapturingIoService());
+                .Parse<RootCommand>(["stamp", "print", "-m", "#", "hello"]);
             services.AddSingleton(new StampInk(commandLine.GetOptions<StampCommandOptions>().Mark.Value!));
 
             await using var provider = services.BuildServiceProvider();
@@ -230,7 +230,7 @@ namespace Etherna.CliHelper.AotCompatibility
             // The ink the print command depends on is not registered: creating the command would fail.
             var services = new ServiceCollection();
             var commandLine = AddCommandTree(services)
-                .Parse<RootCommand>(["stamp", "print", "--help"], new CapturingIoService());
+                .Parse<RootCommand>(["stamp", "print", "--help"]);
 
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();

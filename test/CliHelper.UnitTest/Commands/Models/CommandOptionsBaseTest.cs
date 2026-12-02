@@ -13,8 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
-using Etherna.CliHelper.Services;
-using Moq;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -157,9 +155,6 @@ namespace Etherna.CliHelper.Commands.Models
         // Consts.
         private const string SomeGuid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
 
-        // Fields.
-        private readonly IIoService ioService = Mock.Of<IIoService>();
-
         // Tests.
         [Fact]
         public void DefinitionsAreInTheOrderOfTheirDeclarations()
@@ -182,8 +177,7 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Action.
             var parsedArgs = WithItalianCulture(() => options.ParseArgs(
-                ["--min", "1.5", "--max", "1.5", "--ranged", "1.5", "--pair", "11", "1"], //only the second arg of --pair is bound
-                ioService));
+                ["--min", "1.5", "--max", "1.5", "--ranged", "1.5", "--pair", "11", "1"])); //only the second arg of --pair is bound
 
             // Assert.
             Assert.Equal(9, parsedArgs);
@@ -206,7 +200,7 @@ namespace Etherna.CliHelper.Commands.Models
             ];
 
             // Action.
-            var parsedArgs = WithItalianCulture(() => options.ParseArgs(args, ioService));
+            var parsedArgs = WithItalianCulture(() => options.ParseArgs(args));
 
             // Assert.
             Assert.Equal(22, parsedArgs);
@@ -228,7 +222,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TypedOptions();
 
             // Action.
-            options.ParseArgs(["--level", arg], ioService);
+            options.ParseArgs(["--level", arg]);
 
             // Assert.
             Assert.Equal(expectedLevel, options.Level.Value);
@@ -241,7 +235,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action.
-            var parsedArgs = options.ParseArgs(["--alpha", "-n", "value", "--beta", "commandArg"], ioService);
+            var parsedArgs = options.ParseArgs(["--alpha", "-n", "value", "--beta", "commandArg"]);
 
             // Assert.
             Assert.Equal(4, parsedArgs);
@@ -258,7 +252,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TypedOptions();
 
             // Action.
-            options.ParseArgs(["--two", "a", "0.5"], ioService);
+            options.ParseArgs(["--two", "a", "0.5"]);
 
             // Assert.
             Assert.False(options.One.IsFound);
@@ -283,7 +277,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action.
-            var parsedArgs = options.ParseArgs(args, ioService);
+            var parsedArgs = options.ParseArgs(args);
 
             // Assert.
             Assert.Equal(expectedParsedArgs, parsedArgs);
@@ -305,7 +299,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioService));
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -321,7 +315,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = (CommandOptionsBase)Activator.CreateInstance(optionsType)!;
 
             // Action and assert.
-            var exception = Assert.Throws<InvalidOperationException>(() => options.ParseArgs([], ioService));
+            var exception = Assert.Throws<InvalidOperationException>(() => options.ParseArgs([]));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -341,7 +335,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TypedOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioService));
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -358,32 +352,31 @@ namespace Etherna.CliHelper.Commands.Models
             string[] args, string[] expectedErrors)
         {
             // Setup.
-            var expectedError = "Invalid options:" + Environment.NewLine +
-                string.Concat(expectedErrors.Select(error => "  " + error + Environment.NewLine));
-            var ioServiceMock = new Mock<IIoService>();
             var options = new NumberOptions();
 
             // Action and assert.
             var exception = WithItalianCulture(() =>
-                Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object)));
-            Assert.Equal("Errors with command options", exception.Message);
-            ioServiceMock.Verify(io => io.WriteError(expectedError), Times.Once);
+                Assert.Throws<ArgumentException>(() => options.ParseArgs(args)));
+            Assert.Equal(
+                string.Join(Environment.NewLine, ["invalid options:", .. expectedErrors.Select(error => "  " + error)]),
+                exception.Message);
         }
 
         [Fact]
         public void ParseArgsReportsEveryViolatedRequirement()
         {
             // Setup.
-            var ioServiceMock = new Mock<IIoService>();
             var options = new RequiringOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(["-c", "0"], ioServiceMock.Object));
-            Assert.Equal("Errors with command options", exception.Message);
-            ioServiceMock.Verify(io => io.WriteError(
-                "Invalid options:" + Environment.NewLine +
-                "  --alpha is required." + Environment.NewLine +
-                "  -c has min value 1." + Environment.NewLine), Times.Once);
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(["-c", "0"]));
+            Assert.Equal(
+                string.Join(
+                    Environment.NewLine,
+                    "invalid options:",
+                    "  --alpha is required.",
+                    "  -c has min value 1."),
+                exception.Message);
         }
 
         [Theory]
@@ -393,15 +386,11 @@ namespace Etherna.CliHelper.Commands.Models
         public void ParseArgsReportsOptionsViolatingTheirRelations(string[] args, string expectedError)
         {
             // Setup.
-            var ioServiceMock = new Mock<IIoService>();
             var options = new RelatedOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args, ioServiceMock.Object));
-            Assert.Equal("Errors with command options", exception.Message);
-            ioServiceMock.Verify(io => io.WriteError(
-                "Invalid options:" + Environment.NewLine +
-                "  " + expectedError + Environment.NewLine), Times.Once);
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            Assert.Equal("invalid options:" + Environment.NewLine + "  " + expectedError, exception.Message);
         }
 
         [Fact]
@@ -411,7 +400,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new RelatedOptions();
 
             // Action.
-            var parsedArgs = options.ParseArgs(["--amount", "31", "--label", "name"], ioService);
+            var parsedArgs = options.ParseArgs(["--amount", "31", "--label", "name"]);
 
             // Assert.
             Assert.Equal(4, parsedArgs);
@@ -424,7 +413,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action.
-            var parsedArgs = options.ParseArgs(["-ar1", "2", "commandArg"], ioService);
+            var parsedArgs = options.ParseArgs(["-ar1", "2", "commandArg"]);
 
             // Assert.
             Assert.Equal(2, parsedArgs);
@@ -439,7 +428,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action.
-            var parsedArgs = options.ParseArgs(["-n", "-b", "commandArg"], ioService);
+            var parsedArgs = options.ParseArgs(["-n", "-b", "commandArg"]);
 
             // Assert.
             Assert.Equal(2, parsedArgs);

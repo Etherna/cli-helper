@@ -435,13 +435,13 @@ catch (OperationCanceledException)
 
 A mistake of the user throws `ArgumentException`, with a message meant for the user: an unknown command
 or option, a duplicated option, missing or not convertible option args, a missing, unexpected or not
-convertible argument, a violated requirement. The message starts with the path of the commands read from
-the args, like `tool clock: 'tomorrow' is not a valid command.`. The violated requirements, all of them,
-are written through `IIoService.WriteError` before it, which `ConsoleIoService` writes on the standard
-error, like the errors the program writes with `WriteErrorLine`: `tool greet --times 0 > out.txt` leaves
-`out.txt` empty and shows them on the terminal. A mistake of the application, like two commands of a path
-defining the same option name, throws `InvalidOperationException` instead: `AddCommand` throws it for a
-command declaring no description.
+convertible argument, violated requirements. The message starts with the path of the commands read from
+the args, like `tool clock: 'tomorrow' is not a valid command.`, and lists the violated requirements, all
+of them, a line each. The library writes no error itself: the program prints the message, once, here with
+`WriteErrorLine`, which `ConsoleIoService` writes on the standard error, so `tool greet --times 0 > out.txt`
+leaves `out.txt` empty and shows the error on the terminal. A mistake of the application, like two
+commands of a path defining the same option name, throws `InvalidOperationException` instead: `AddCommand`
+throws it for a command declaring no description.
 
 ```text
 $ tool
@@ -470,14 +470,12 @@ work
 $ tool clock later 3
 2026-11-26 20:16:42Z
 $ tool clock later 99
-Invalid arguments:
+tool clock later: invalid arguments:
   HOURS has value in range [1, 48].
-Errors with command arguments
 $ tool greet --times 0
-Invalid options:
+tool greet: invalid options:
   --name is required.
   --times has value in range [1, 10].
-Errors with command options
 $ tool greet -n Ada --times two
 tool greet: 'two' is not a valid int32 for --times.
 $ tool clock tomorrow
@@ -515,7 +513,7 @@ var commands = services.AddCliHelper<ConsoleIoService>()
 try
 {
     // Parse the args: it needs no container, and creates no command.
-    var commandLine = commands.Parse<ToolCommand>(args, ioService);
+    var commandLine = commands.Parse<ToolCommand>(args);
 
     // Configure the services with what the args give.
     services.AddSingleton(new ToolSettings(commandLine.GetOptions<ToolCommandOptions>().Profile.Value));
@@ -573,7 +571,7 @@ Coding conventions and architecture notes live in [AGENTS.md](https://github.com
 src/
   CliHelper                    the library: commands, options, arguments, requirements, io service, paths
 test/
-  CliHelper.UnitTest           xUnit + Moq unit tests
+  CliHelper.UnitTest           xUnit unit tests
   CliHelper.AotCompatibility   Native AOT probe, published and run by CI
 ```
 

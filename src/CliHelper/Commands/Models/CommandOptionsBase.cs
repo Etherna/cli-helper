@@ -13,7 +13,6 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
-using Etherna.CliHelper.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -57,19 +56,15 @@ namespace Etherna.CliHelper.Commands.Models
         /// is left ("-an value").
         /// </summary>
         /// <param name="args">Input args</param>
-        /// <param name="ioService">Where to report the violated requirements</param>
         /// <returns>Found option args counter</returns>
-        /// <exception cref="ArgumentException">The args are not valid options, or they violate a requirement.
-        /// The message is meant for the user, and names no commands path: these options are parsed out of
-        /// one</exception>
+        /// <exception cref="ArgumentException">The args are not valid options, or they violate requirements,
+        /// all of them listed in the message. The message is meant for the user, and names no commands path:
+        /// these options are parsed out of one</exception>
         /// <exception cref="InvalidOperationException">The options are not declared as such, or a requirement
         /// references another option</exception>
-        public int ParseArgs(
-            string[] args,
-            IIoService ioService)
+        public int ParseArgs(string[] args)
         {
             ArgumentNullException.ThrowIfNull(args);
-            ArgumentNullException.ThrowIfNull(ioService);
 
             var optionsParser = new OptionsParser();
             optionsParser.AddOptions(this, GetType().Name);
@@ -80,7 +75,7 @@ namespace Etherna.CliHelper.Commands.Models
                 parsedArgsCount = optionsParser.ParseOption(args, parsedArgsCount, null);
 
             // Verify option requirements.
-            optionsParser.ValidateRequirements(ioService);
+            optionsParser.ValidateRequirements(null);
 
             return parsedArgsCount;
         }
