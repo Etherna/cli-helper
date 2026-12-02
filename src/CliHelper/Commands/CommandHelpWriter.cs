@@ -12,10 +12,10 @@
 // You should have received a copy of the GNU Lesser General Public License along with Cli Helper.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using Etherna.CliHelper.Commands.Models;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using System.Text;
 
 namespace Etherna.CliHelper.Commands
 {
@@ -31,45 +31,52 @@ namespace Etherna.CliHelper.Commands
         /// arguments, its options and the ones of its ancestors, and their requirements.
         /// </summary>
         /// <param name="commandMap">The map of the command</param>
-        /// <returns>The help</returns>
+        /// <returns>The help, with its headers and names to color</returns>
         /// <exception cref="InvalidOperationException">The command, or one of its ancestors, declares an option
         /// or an argument returning a new instance on every read or in an unknown order, or has a requirement
         /// referencing an option or an argument not its own, or the command defines an argument name twice, a
         /// required argument after an optional one, or a variadic argument before the last one</exception>
-        public static string Write(CommandMap commandMap)
+        public static HelpBuilder Write(CommandMap commandMap)
         {
-            var strBuilder = new StringBuilder();
+            var help = new HelpBuilder();
 
             // Add name and description.
-            strBuilder.AppendLine(commandMap.PathNames);
-            strBuilder.AppendLine(commandMap.Description);
-            strBuilder.AppendLine();
+            help.AppendName(commandMap.PathNames).AppendLine();
+            help.AppendLine(commandMap.Description);
+            help.AppendLine();
 
             // Add usage.
-            strBuilder.AppendLine($"Usage:  {commandMap.PathUsageHelpString}");
-            strBuilder.AppendLine();
+            help.AppendHeader("Usage:").AppendLine($"  {commandMap.PathUsageHelpString}");
+            help.AppendLine();
 
             // Add aliases.
             if (commandMap.Aliases.Length != 0)
             {
-                strBuilder.AppendLine($"Aliases:  {string.Join(", ", commandMap.Aliases)}");
-                strBuilder.AppendLine();
+                help.AppendHeader("Aliases:").Append("  ");
+                for (var i = 0; i < commandMap.Aliases.Length; i++)
+                {
+                    if (i != 0)
+                        help.Append(", ");
+                    help.AppendName(commandMap.Aliases[i]);
+                }
+                help.AppendLine();
+                help.AppendLine();
             }
 
             // Add sub commands.
             var subCommandMaps = commandMap.SubCommandMaps.ToArray();
             if (subCommandMaps.Length != 0)
             {
-                strBuilder.AppendLine("Commands:");
+                help.AppendHeader("Commands:").AppendLine();
                 var descriptionShift = subCommandMaps.Max(m => m.Name.Length) + 4;
                 foreach (var subCommandMap in subCommandMaps)
                 {
-                    strBuilder.Append("  ");
-                    strBuilder.Append(subCommandMap.Name);
-                    strBuilder.Append(' ', descriptionShift - subCommandMap.Name.Length);
-                    strBuilder.AppendLine(subCommandMap.Description);
+                    help.Append("  ");
+                    help.AppendName(subCommandMap.Name);
+                    help.Append(new string(' ', descriptionShift - subCommandMap.Name.Length));
+                    help.AppendLine(subCommandMap.Description);
                 }
-                strBuilder.AppendLine();
+                help.AppendLine();
             }
 
             // Add arguments.
@@ -77,7 +84,7 @@ namespace Etherna.CliHelper.Commands
             if (arguments is not null)
             {
                 arguments.GetVerifiedDefinitions(commandMap.PathNames);
-                arguments.AppendHelp(strBuilder);
+                arguments.AppendHelp(help);
             }
 
             // Add options, own first, then inherited from the nearest ancestor.
@@ -91,7 +98,7 @@ namespace Etherna.CliHelper.Commands
             {
                 options.GetVerifiedDefinitions(optionsCommandMap.PathNames);
                 options.AppendHelp(
-                    strBuilder,
+                    help,
                     optionsCommandMap == commandMap ? "Options:" : $"Options of {optionsCommandMap.PathNames}:");
             }
 
@@ -101,10 +108,10 @@ namespace Etherna.CliHelper.Commands
                 [.. arguments.Requirements.Select(r => r.PrintHelpLine(arguments))];
             if (argumentRequirementHelpLines.Length != 0)
             {
-                strBuilder.AppendLine("Argument requirements:");
+                help.AppendHeader("Argument requirements:").AppendLine();
                 foreach (var requirementHelpLine in argumentRequirementHelpLines)
-                    strBuilder.AppendLine("  " + requirementHelpLine);
-                strBuilder.AppendLine();
+                    help.AppendLine("  " + requirementHelpLine);
+                help.AppendLine();
             }
 
             // Add option requirements.
@@ -113,19 +120,19 @@ namespace Etherna.CliHelper.Commands
                 .ToArray();
             if (requirementHelpLines.Length != 0)
             {
-                strBuilder.AppendLine("Option requirements:");
+                help.AppendHeader("Option requirements:").AppendLine();
                 foreach (var requirementHelpLine in requirementHelpLines)
-                    strBuilder.AppendLine("  " + requirementHelpLine);
-                strBuilder.AppendLine();
+                    help.AppendLine("  " + requirementHelpLine);
+                help.AppendLine();
             }
 
             // Add print help.
-            strBuilder.AppendLine($"Run '{commandMap.PathNames} -h' or '{commandMap.PathNames} --help' to print help.");
+            help.AppendLine($"Run '{commandMap.PathNames} -h' or '{commandMap.PathNames} --help' to print help.");
             if (commandMap.ParentCommandMap is null && subCommandMaps.Length != 0)
-                strBuilder.AppendLine($"Run '{commandMap.PathNames} COMMAND -h' or '{commandMap.PathNames} COMMAND --help' for more information on a command.");
-            strBuilder.AppendLine();
+                help.AppendLine($"Run '{commandMap.PathNames} COMMAND -h' or '{commandMap.PathNames} COMMAND --help' for more information on a command.");
+            help.AppendLine();
 
-            return strBuilder.ToString();
+            return help;
         }
     }
 }

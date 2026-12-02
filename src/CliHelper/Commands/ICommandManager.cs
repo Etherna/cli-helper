@@ -28,6 +28,10 @@ namespace Etherna.CliHelper.Commands
     {
         // Properties.
         /// <summary>
+        /// The colors the help is written in, given to <see cref="ServiceCollectionExtensions.AddCliHelper"/>.
+        /// </summary>
+        HelpColors HelpColors { get; }
+        /// <summary>
         /// The io service the commands read and write through.
         /// </summary>
         IIoService IoService { get; }

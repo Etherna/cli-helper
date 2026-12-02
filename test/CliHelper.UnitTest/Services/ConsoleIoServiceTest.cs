@@ -13,7 +13,10 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
+using System.Linq;
 using Xunit;
 
 namespace Etherna.CliHelper.Services
@@ -55,6 +58,77 @@ namespace Etherna.CliHelper.Services
         }
 
         // Tests.
+        [Theory]
+        [InlineData(false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
+        [InlineData(false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
+        [InlineData(false, "COLORTERM=truecolor TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(false, "COLORTERM=24bit", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(false, "COLORTERM=truecolor NO_COLOR=1", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, "COLORTERM=truecolor NO_COLOR=", false, false, nameof(ConsoleColorDepth.None))] //whatever its value
+        [InlineData(false, "COLORTERM=truecolor TERM=dumb", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(true, "COLORTERM=truecolor", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=True", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=yes", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, "", true, true, nameof(ConsoleColorDepth.TrueColor))]                       //a Windows console interpreting the sequences
+        [InlineData(false, "COLORTERM=truecolor TERM=xterm-256color", true, false, nameof(ConsoleColorDepth.Palette16))] //on Windows the console decides
+        [InlineData(false, "NO_COLOR=1", true, true, nameof(ConsoleColorDepth.None))]
+        public void GetColorDepthFollowsTheOutputAndTheEnvironment(
+            bool isOutputRedirected,
+            string environment,
+            bool isWindows,
+            bool isVirtualTerminalEnabled,
+            string expectedDepth)
+        {
+            // Setup.
+            var variables = environment
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(v => v.Split('=', 2))
+                .ToDictionary(v => v[0], v => v[1]);
+
+            // Action.
+            var depth = ConsoleIoService.GetColorDepth(
+                isOutputRedirected,
+                variables.GetValueOrDefault,
+                isWindows,
+                () => isVirtualTerminalEnabled);
+
+            // Assert.
+            Assert.Equal(expectedDepth, depth.ToString());
+        }
+
+        [Theory]
+        [InlineData(0x00, 0xAA, 0xBE, ConsoleColor.DarkCyan)]
+        [InlineData(0x32, 0x88, 0xC6, ConsoleColor.DarkCyan)]
+        [InlineData(0xFF, 0xFF, 0xFF, ConsoleColor.White)]
+        public void GetNearestConsoleColorMeasuresOnTheWindowsConsoleScheme(
+            int red,
+            int green,
+            int blue,
+            ConsoleColor expectedConsoleColor)
+        {
+            // Action.
+            var consoleColor = ConsoleIoService.GetNearestConsoleColor(Color.FromArgb(red, green, blue));
+
+            // Assert.
+            Assert.Equal(expectedConsoleColor, consoleColor);
+        }
+
+        [Theory]
+        [InlineData(0x32, 0x88, 0xC6, 68)]  //levels 95, 135, 215 of the cube
+        [InlineData(0x00, 0xAA, 0xBE, 37)]  //levels 0, 175, 175 of the cube
+        [InlineData(0xFF, 0x00, 0x00, 196)]
+        [InlineData(0x00, 0x00, 0x00, 16)]  //the cube holds black and white
+        [InlineData(0xFF, 0xFF, 0xFF, 231)]
+        [InlineData(0x80, 0x80, 0x80, 244)] //nearer to the grays than to the cube
+        public void GetPalette256IndexTakesTheNearestOfTheCubeAndTheGrays(int red, int green, int blue, int expectedIndex)
+        {
+            // Action.
+            var index = ConsoleIoService.GetPalette256Index(Color.FromArgb(red, green, blue));
+
+            // Assert.
+            Assert.Equal(expectedIndex, index);
+        }
+
         [Theory]
         [MemberData(nameof(WritesAndTheirStreams))]
         public void WriteMethodsWriteOnTheirStandardStream(

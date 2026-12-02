@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Drawing;
 
 namespace Etherna.CliHelper.Services
 {
@@ -40,6 +41,14 @@ namespace Etherna.CliHelper.Services
         /// </summary>
         /// <param name="value">The value to write</param>
         void Write(string? value);
+
+        /// <summary>
+        /// Write a value to the output in a color, where the output shows colors. By default the value is written
+        /// with <see cref="Write(string?)"/>, in no color: an implementation writing on a terminal overrides it.
+        /// </summary>
+        /// <param name="value">The value to write</param>
+        /// <param name="foregroundColor">The color of the value. Its alpha is ignored</param>
+        void Write(string? value, Color foregroundColor) => Write(value);
 
         /// <summary>
         /// Write an error to the output, distinguished from the regular output.

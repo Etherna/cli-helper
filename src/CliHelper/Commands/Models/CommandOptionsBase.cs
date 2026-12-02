@@ -18,7 +18,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 
 namespace Etherna.CliHelper.Commands.Models
 {
@@ -85,35 +84,38 @@ namespace Etherna.CliHelper.Commands.Models
         /// Append the help of the options to the help of a command, the one declaring them or one below it: a
         /// header, then every option with its names, the types of the args it requires and its description.
         /// </summary>
-        /// <param name="strBuilder">The builder of the help</param>
-        /// <param name="header">The line introducing the options, naming their command in the help of a
+        /// <param name="help">The builder of the help</param>
+        /// <param name="header">The header introducing the options, naming their command in the help of a
         /// command below it</param>
-        protected internal virtual void AppendHelp(StringBuilder strBuilder, string header)
+        protected internal virtual void AppendHelp(HelpBuilder help, string header)
         {
-            ArgumentNullException.ThrowIfNull(strBuilder);
+            ArgumentNullException.ThrowIfNull(help);
+            ArgumentNullException.ThrowIfNull(header);
 
             var options = Definitions.ToArray();
             if (options.Length == 0)
                 return;
 
-            strBuilder.AppendLine(header);
+            help.AppendHeader(header).AppendLine();
             var descriptionShift = options.Max(o => o.LongName.Length + o.RequiredArgTypes.Sum(t => t.Name.Length + 1)) + 4;
             foreach (var option in options)
             {
-                strBuilder.Append("  ");
-                strBuilder.Append(option.ShortName is null ? "    " : option.ShortName + ", ");
-                strBuilder.Append(option.LongName);
+                help.Append("  ");
+                if (option.ShortName is null)
+                    help.Append("    ");
+                else
+                    help.AppendName(option.ShortName).Append(", ");
+                help.AppendName(option.LongName);
                 var strLen = option.LongName.Length;
                 foreach (var reqArgType in option.RequiredArgTypes)
                 {
-                    strBuilder.Append(' ');
-                    strBuilder.Append(reqArgType.Name.ToLower(CultureInfo.InvariantCulture));
+                    help.Append(" " + reqArgType.Name.ToLower(CultureInfo.InvariantCulture));
                     strLen += reqArgType.Name.Length + 1;
                 }
-                strBuilder.Append(' ', descriptionShift - strLen);
-                strBuilder.AppendLine(option.Description);
+                help.Append(new string(' ', descriptionShift - strLen));
+                help.AppendLine(option.Description);
             }
-            strBuilder.AppendLine();
+            help.AppendLine();
         }
 
         // Helpers.

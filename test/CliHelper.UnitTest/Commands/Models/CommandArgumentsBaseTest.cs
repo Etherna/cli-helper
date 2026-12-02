@@ -46,12 +46,18 @@ namespace Etherna.CliHelper.Commands.Models
             private readonly StringBuilder error = new();
             private readonly StringBuilder output = new();
 
+            public List<(string? Value, System.Drawing.Color Color)> ColoredWrites { get; } = [];
             public string Error => error.ToString();
             public string Output => output.ToString();
 
             public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
             public string? ReadLine() => null;
             public void Write(string? value) => output.Append(value);
+            public void Write(string? value, System.Drawing.Color foregroundColor)
+            {
+                ColoredWrites.Add((value, foregroundColor));
+                output.Append(value);
+            }
             public void WriteError(string value) => error.Append(value);
             public void WriteErrorLine(string value) => error.AppendLine(value);
             public void WriteLine(string? value = null) => output.AppendLine(value);
@@ -209,18 +215,20 @@ namespace Etherna.CliHelper.Commands.Models
         [CommandDescription("Write a report")]
         private sealed class ReportCommand : CommandBase<ReportCommandArguments, ReportCommandOptions>;
 
+        // The tests see the internals of the library, so their overrides of its protected internal members are
+        // protected internal too: an application overrides them as protected.
         private sealed class ReportCommandArguments : CommandArgumentsBase
         {
             public CommandArgument<string> Format { get; } = new("FORMAT", "Format of the report");
 
-            protected override string UsageHelpString => "FORMAT[:VERSION]";
+            protected internal override string UsageHelpString => "FORMAT[:VERSION]";
 
-            protected override void AppendHelp(StringBuilder strBuilder)
+            protected internal override void AppendHelp(HelpBuilder help)
             {
-                base.AppendHelp(strBuilder);
-                strBuilder.AppendLine("Formats:");
-                strBuilder.AppendLine("  csv, json");
-                strBuilder.AppendLine();
+                base.AppendHelp(help);
+                help.AppendHeader("Formats:").AppendLine();
+                help.AppendLine("  csv, json");
+                help.AppendLine();
             }
         }
 
@@ -228,11 +236,11 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public CommandOption Verbose { get; } = new("-v", "--verbose", "Explain every line");
 
-            protected override void AppendHelp(StringBuilder strBuilder, string header)
+            protected internal override void AppendHelp(HelpBuilder help, string header)
             {
-                base.AppendHelp(strBuilder, header);
-                strBuilder.AppendLine("The options are also read from the profile.");
-                strBuilder.AppendLine();
+                base.AppendHelp(help, header);
+                help.AppendLine("The options are also read from the profile.");
+                help.AppendLine();
             }
         }
 
@@ -470,6 +478,30 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Null(result.Exception);
             Assert.Null(result.Recorder.CommandArgs);
             Assert.Equal(expectedHelp, result.Io.Output);
+        }
+
+        // The user doesn't type the names and the types of the arguments: only their headers are colored.
+        [Fact]
+        public async Task RunAsyncPrintsHelpWithArgumentsUnderColoredHeaders()
+        {
+            // Action.
+            var result = await RunAsync("put", "--help");
+
+            // Assert.
+            var header = HelpColors.Default.Header!.Value;
+            var name = HelpColors.Default.Name!.Value;
+            (string?, System.Drawing.Color)[] expectedColoredWrites =
+            [
+                ("root put", name),
+                ("Usage:", header),
+                ("Arguments:", header),
+                ("Options:", header),
+                ("-p", name),
+                ("--pin", name),
+                ("Argument requirements:", header)
+            ];
+            Assert.Null(result.Exception);
+            Assert.Equal(expectedColoredWrites, result.Io.ColoredWrites);
         }
 
         [Fact]

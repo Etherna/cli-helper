@@ -174,7 +174,8 @@ namespace Etherna.CliHelper.Commands.Models
             var parsedCommandLine = CommandLineParser.Parse(CommandMap, args);
             if (parsedCommandLine.IsHelpRequested)
             {
-                IoService.Write(CommandHelpWriter.Write(parsedCommandLine.Commands[^1].CommandMap));
+                CommandHelpWriter.Write(parsedCommandLine.Commands[^1].CommandMap)
+                    .WriteTo(IoService, CommandManager.HelpColors);
                 return;
             }
 
