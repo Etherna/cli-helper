@@ -18,7 +18,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 
 namespace Etherna.CliHelper.Commands.Models
 {
@@ -65,10 +64,10 @@ namespace Etherna.CliHelper.Commands.Models
         /// Append the help of the arguments to the help of their command, after its sub commands and before its
         /// options: every argument with its type and its description.
         /// </summary>
-        /// <param name="strBuilder">The builder of the help</param>
-        protected internal virtual void AppendHelp(StringBuilder strBuilder)
+        /// <param name="help">The builder of the help</param>
+        protected internal virtual void AppendHelp(HelpBuilder help)
         {
-            ArgumentNullException.ThrowIfNull(strBuilder);
+            ArgumentNullException.ThrowIfNull(help);
 
             var arguments = Definitions.ToArray();
             if (arguments.Length == 0)
@@ -78,16 +77,15 @@ namespace Etherna.CliHelper.Commands.Models
                 .Select(a => $"{a.Name} {a.ValueType.Name.ToLower(CultureInfo.InvariantCulture)}")
                 .ToArray();
 
-            strBuilder.AppendLine("Arguments:");
+            help.AppendHeader("Arguments:").AppendLine();
             var descriptionShift = argumentLabels.Max(l => l.Length) + 4;
             for (var i = 0; i < arguments.Length; i++)
             {
-                strBuilder.Append("  ");
-                strBuilder.Append(argumentLabels[i]);
-                strBuilder.Append(' ', descriptionShift - argumentLabels[i].Length);
-                strBuilder.AppendLine(arguments[i].Description);
+                help.Append("  " + argumentLabels[i]);
+                help.Append(new string(' ', descriptionShift - argumentLabels[i].Length));
+                help.AppendLine(arguments[i].Description);
             }
-            strBuilder.AppendLine();
+            help.AppendLine();
         }
 
         // Helpers.

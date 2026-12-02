@@ -25,6 +25,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Read what a parent command holds](#read-what-a-parent-command-holds)
   - [Paths read outside of a shell](#paths-read-outside-of-a-shell)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
+  - [Colors of the help](#colors-of-the-help)
   - [Configure the services from the args](#configure-the-services-from-the-args)
 - [Supported frameworks](#supported-frameworks)
 - [Building and testing](#building-and-testing)
@@ -68,6 +69,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
   hand-written help text, and no command created to print it.
+- **Colored help** — the section headers and the names the user types are colored, in colors the
+  application can change or turn off. They are written as the terminal can show them, and not at all on a
+  redirected output or with `NO_COLOR` set.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
   the console by `ConsoleIoService`, so a test can capture what they print. The errors go to the standard
   error, so a redirected or piped output carries only the data.
@@ -321,8 +325,9 @@ Run 'tool clock later -h' or 'tool clock later --help' to print help.
 ```
 
 The arguments and the options write their own section of the help. A class overriding `AppendHelp` adds to
-it, like the format of a file that an argument names, and the arguments overriding `UsageHelpString` change
-how the usage line names them.
+it, like the format of a file that an argument names, through the `HelpBuilder` it receives: `AppendHeader`
+writes a section header and `AppendName` a name the user types, in the colors of the rest of the help. The
+arguments overriding `UsageHelpString` change how the usage line names them.
 
 ### Read what a parent command holds
 
@@ -481,6 +486,39 @@ tool greet: 'two' is not a valid int32 for --times.
 $ tool clock tomorrow
 tool clock: 'tomorrow' is not a valid command.
 ```
+
+### Colors of the help
+
+The help colors its section headers, like `Usage:` and `Options:`, in azure `#3288C6`, and the names the
+user types, the commands path heading it, the sub commands, the aliases and the options, in the Etherna cyan
+`#00AABE`. The rest is in the color of the terminal. The azure is darkened to read on a light terminal and
+on a dark one. `AddCliHelper` takes other colors: a property left out keeps its default color, a null
+one leaves its text in the color of the terminal, and `HelpColors.None` colors nothing.
+
+```csharp
+using Etherna.CliHelper;
+using Etherna.CliHelper.Commands;
+using Etherna.CliHelper.Services;
+using Microsoft.Extensions.DependencyInjection;
+using System.Drawing;
+
+var services = new ServiceCollection();
+services.AddCliHelper<ConsoleIoService>(new HelpColors { Header = Color.FromArgb(0x8E, 0x44, 0xAD) })
+    .AddCommand<ToolCommand>(tool => tool
+        .AddCommand<ClockCommand>(clock => clock
+            .AddCommand<NowCommand>()
+            .AddCommand<LaterCommand>())
+        .AddCommand<GreetCommand>()
+        .AddCommand<ProfileCommand>());
+```
+
+`ConsoleIoService` writes a color as the terminal can show it: the exact color where the terminal declares
+it can, with `COLORTERM` set to `truecolor` or `24bit`, or a Windows console interpreting the virtual
+terminal sequences; the nearest of the 256 colors where `TERM` names them, like `xterm-256color`; the
+nearest `ConsoleColor` elsewhere, tinted by the theme of the terminal. It writes no color where .NET writes
+none, on a redirected output, so `tool --help > help.txt` holds plain text, and when `NO_COLOR` is set, nor
+when `TERM` is `dumb`. A command writes in color through the same io service, with
+`IoService.Write(value, color)`: an `IIoService` that doesn't implement it writes the value uncolored.
 
 ### Configure the services from the args
 

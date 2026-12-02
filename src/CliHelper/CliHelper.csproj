@@ -51,6 +51,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CliHelper.UnitTest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\..\COPYING" Pack="true" PackagePath="\" />
     <None Include="..\..\COPYING.LESSER" Pack="true" PackagePath="\" />
     <None Include="..\..\icon.png" Pack="true" PackagePath="\" />

@@ -25,11 +25,13 @@ namespace Etherna.CliHelper.Commands
 {
     internal sealed class CommandManager(
         CommandManagerConfiguration config,
+        HelpColors helpColors,
         IIoService ioService,
         IServiceProvider serviceProvider)
         : ICommandManager
     {
         // Properties.
+        public HelpColors HelpColors { get; } = helpColors;
         public IIoService IoService { get; } = ioService;
 
         // Methods.
@@ -53,7 +55,7 @@ namespace Etherna.CliHelper.Commands
 
             if (commandLine.IsHelpRequested)
             {
-                IoService.Write(CommandHelpWriter.Write(commandLine.Commands[^1].CommandMap));
+                CommandHelpWriter.Write(commandLine.Commands[^1].CommandMap).WriteTo(IoService, HelpColors);
                 return;
             }
 

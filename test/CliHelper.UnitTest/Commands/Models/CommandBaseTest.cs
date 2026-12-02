@@ -17,6 +17,7 @@ using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -43,12 +44,18 @@ namespace Etherna.CliHelper.Commands.Models
             private readonly StringBuilder error = new();
             private readonly StringBuilder output = new();
 
+            public List<(string? Value, Color Color)> ColoredWrites { get; } = [];
             public string Error => error.ToString();
             public string Output => output.ToString();
 
             public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
             public string? ReadLine() => null;
             public void Write(string? value) => output.Append(value);
+            public void Write(string? value, Color foregroundColor)
+            {
+                ColoredWrites.Add((value, foregroundColor));
+                output.Append(value);
+            }
             public void WriteError(string value) => error.Append(value);
             public void WriteErrorLine(string value) => error.AppendLine(value);
             public void WriteLine(string? value = null) => output.AppendLine(value);
@@ -323,6 +330,33 @@ namespace Etherna.CliHelper.Commands.Models
             { ["resource", "-h", "fund", "-p"], ResourceHelp }    //help of the command reached so far
         };
 
+        // The headers and the names the user types are colored, the rest of the help is not.
+        public static TheoryData<HelpColors, (string?, Color)[]> HelpColorsAndColoredWrites => new()
+        {
+            {
+                new HelpColors { Header = Color.Orange, Name = Color.Teal },
+                [
+                    ("root resource", Color.Teal),
+                    ("Usage:", Color.Orange),
+                    ("Aliases:", Color.Orange),
+                    ("res", Color.Teal),
+                    ("r", Color.Teal),
+                    ("Commands:", Color.Orange),
+                    ("fund", Color.Teal),
+                    ("list", Color.Teal),
+                    ("key", Color.Teal),
+                    ("Options of root:", Color.Orange),
+                    ("-k", Color.Teal),
+                    ("--api-key", Color.Teal),
+                    ("-i", Color.Teal),
+                    ("--ignore-update", Color.Teal),
+                    ("--retries", Color.Teal),
+                    ("Option requirements:", Color.Orange)
+                ]
+            },
+            { HelpColors.None, [] }
+        };
+
         public static TheoryData<string[]> PathOptionsArgs => new()
         {
             { ["-k", "KEY", "-i", "resource", "fund", "-p", "RES_ID"] }, //each one right after its command
@@ -542,6 +576,25 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.StartsWith(JoinLines("root resource list", "List resources"), result.Io.Output, StringComparison.Ordinal);
         }
 
+        [Theory]
+        [MemberData(nameof(HelpColorsAndColoredWrites))]
+        public async Task RunAsyncPrintsHelpInTheColorsGivenToAddCliHelper(
+            HelpColors helpColors,
+            (string?, Color)[] expectedColoredWrites)
+        {
+            // Setup.
+            await using var provider = BuildProvider(helpColors);
+            var commandManager = provider.GetRequiredService<ICommandManager>();
+            var io = (CapturingIoService)commandManager.IoService;
+
+            // Action.
+            await commandManager.CreateCommand<RootCommand>().RunAsync(["resource", "-h"]);
+
+            // Assert.
+            Assert.Equal(expectedColoredWrites, io.ColoredWrites);
+            Assert.Equal(ResourceHelp, io.Output); //the same text, colored or not
+        }
+
         // The hint on the help of the sub commands is for a root that has some.
         [Fact]
         public async Task RunAsyncPrintsHelpOfARootWithoutSubCommands()
@@ -693,11 +746,11 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         // Helpers.
-        private static ServiceProvider BuildProvider()
+        private static ServiceProvider BuildProvider(HelpColors? helpColors = null)
         {
             var services = new ServiceCollection();
             services.AddSingleton<ExecutionRecorder>();
-            services.AddCliHelper<CapturingIoService>()
+            services.AddCliHelper<CapturingIoService>(helpColors)
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<ResourceCommand>(resource => resource
                         .AddCommand<FundCommand>()

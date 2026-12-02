@@ -25,28 +25,31 @@ namespace Etherna.CliHelper
     public static class ServiceCollectionExtensions
     {
         /// <summary>
-        /// Register the command manager, with the io service the commands read and write through.
-        /// The commands are added on the returned configuration.
+        /// Register the command manager, with the io service the commands read and write through, and the colors
+        /// of the help. The commands are added on the returned configuration.
         /// </summary>
         /// <typeparam name="TIoService">The io service implementation, like <see cref="ConsoleIoService"/></typeparam>
         /// <param name="services">The service collection</param>
+        /// <param name="helpColors">The colors of the help: <see cref="HelpColors.Default"/> when null, and
+        /// <see cref="HelpColors.None"/> for none</param>
         /// <returns>The configuration to add the root commands on</returns>
         public static ICommandManagerConfiguration AddCliHelper<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]TIoService>(
-            this IServiceCollection services)
+            this IServiceCollection services,
+            HelpColors? helpColors = null)
             where TIoService : class, IIoService
         {
             var config = new CommandManagerConfiguration(services);
-            
+
             // Add transient services.
             services.AddTransient<IIoService, TIoService>();
-            
+
             // Add singleton services.
             services.AddSingleton<ICommandManager>(
                 sp =>
                 {
                     var ioService = sp.GetRequiredService<IIoService>();
-                    return new CommandManager(config, ioService, sp);
+                    return new CommandManager(config, helpColors ?? HelpColors.Default, ioService, sp);
                 });
             
             // Return configuration.
