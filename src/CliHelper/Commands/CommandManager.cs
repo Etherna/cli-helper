@@ -18,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Commands
@@ -46,7 +47,7 @@ namespace Etherna.CliHelper.Commands
             return (CommandBase)serviceProvider.GetRequiredService(commandType);
         }
         
-        public async Task ExecuteAsync(ParsedCommandLine commandLine)
+        public async Task ExecuteAsync(ParsedCommandLine commandLine, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(commandLine);
 
@@ -57,7 +58,7 @@ namespace Etherna.CliHelper.Commands
             }
 
             await CreateCommand(commandLine.Commands[0].CommandMap.CommandType)
-                .ExecutePathAsync(commandLine)
+                .ExecutePathAsync(commandLine, cancellationToken)
                 .ConfigureAwait(false);
         }
 

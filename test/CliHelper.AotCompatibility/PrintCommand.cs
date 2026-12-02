@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -22,7 +23,7 @@ namespace Etherna.CliHelper.AotCompatibility
     internal sealed class PrintCommand(StampInk ink) : CommandWithArgumentsBase<PrintCommandArguments>
     {
         // Protected methods.
-        protected override Task ExecuteAsync(string[] commandArgs)
+        protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             var parentMark = GetParentCommand<StampCommand>().Options.Mark.Value;
             IoService.WriteLine($"{ink.Mark} {Arguments.Text.Value} {parentMark}");

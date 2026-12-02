@@ -60,6 +60,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Args parsed before the services** — what a command takes from the args is read from its type, so the
   args are parsed with no command created: an application reads the options and the arguments to configure
   the services its commands depend on, and then executes the commands.
+- **Cancellable runs** — the application passes a cancellation token to the run, like one cancelled by
+  Ctrl+C, and every command of the path receives it, to hand to what it awaits.
 - **Paths read outside of a shell** — `PathResolver.Resolve` resolves a path to a full one, expanding a
   leading `~` to the home directory: for the paths no shell has expanded, like the ones read from a
   configuration file, an environment variable or a prompt. The args are left as the shell gives them.
@@ -109,7 +111,8 @@ parent, and what it takes from the args with the class it derives from: `Command
 arguments nor options, `CommandWithOptionsBase<TOptions>` for options, `CommandWithArgumentsBase<TArguments>`
 for arguments, and `CommandBase<TArguments, TOptions>` for both. A command with sub commands runs nothing
 by itself: the default `ExecuteAsync` dispatches to the sub command the args select. A leaf command
-overrides `ExecuteAsync`, and writes through `IoService`. By default a command followed by nothing in the
+overrides `ExecuteAsync`, writes through `IoService`, and hands the cancellation token of the run it
+receives to what it awaits. By default a command followed by nothing in the
 args prints its help: a command that runs with no args declares `PrintHelpWithNoArgs = false`.
 `CommandAlias`, repeatable, gives a command other names in the args: `AddCommand` rejects an alias already
 used by a sibling command.
@@ -117,6 +120,7 @@ used by a sibling command.
 ```csharp
 using Etherna.CliHelper.Commands.Models;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 // tool: the root command. It runs nothing itself, it dispatches to its sub commands.
@@ -137,7 +141,7 @@ public sealed class ClockCommand : CommandBase;
 [CommandDescription("Print the current UTC time", PrintHelpWithNoArgs = false)]
 public sealed class NowCommand(TimeProvider timeProvider) : CommandBase
 {
-    protected override Task ExecuteAsync(string[] commandArgs)
+    protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
     {
         IoService.WriteLine($"{timeProvider.GetUtcNow():u}");
         return Task.CompletedTask;
@@ -146,7 +150,7 @@ public sealed class NowCommand(TimeProvider timeProvider) : CommandBase
 ```
 
 A command overriding `ExecuteAsync` on a path that goes on, like a root checking something before its
-sub commands run, calls `ExecuteSubCommandAsync(commandArgs)` to continue it. Every command is created when
+sub commands run, calls `ExecuteSubCommandAsync(commandArgs, cancellationToken)` to continue it. Every command is created when
 the one before it dispatches to it: the commands of the paths not taken, and the services only they depend
 on, are never built. A command receives its options and its arguments when it is executed, so it reads
 them in `ExecuteAsync`, not in its constructor.
@@ -193,6 +197,7 @@ args they reference one of them, like `new MaxValueOptionRequirement<int>(Range.
 using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Commands.Models.OptionRequirements;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 public sealed class GreetCommandOptions : CommandOptionsBase
@@ -211,7 +216,7 @@ public sealed class GreetCommandOptions : CommandOptionsBase
 [CommandDescription("Greet someone")]
 public sealed class GreetCommand : CommandWithOptionsBase<GreetCommandOptions>
 {
-    protected override Task ExecuteAsync(string[] commandArgs)
+    protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
     {
         var greeting = $"Hello {Options.Name.Value}!";
         for (var i = 0; i < Options.Times.Value; i++)
@@ -269,13 +274,14 @@ using Etherna.CliHelper.Commands.Models;
 using Etherna.CliHelper.Commands.Models.ArgumentRequirements;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 // tool clock later: the UTC time some hours from now, given as an argument.
 [CommandDescription("Print the UTC time some hours from now")]
 public sealed class LaterCommand(TimeProvider timeProvider) : CommandWithArgumentsBase<LaterCommandArguments>
 {
-    protected override Task ExecuteAsync(string[] commandArgs)
+    protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
     {
         IoService.WriteLine($"{timeProvider.GetUtcNow().AddHours(Arguments.Hours.Value):u}");
         return Task.CompletedTask;
@@ -328,13 +334,14 @@ command, like one run alone in a test: `GetParentCommand` then throws `InvalidOp
 
 ```csharp
 using Etherna.CliHelper.Commands.Models;
+using System.Threading;
 using System.Threading.Tasks;
 
 // tool profile: reads an option of the root command.
 [CommandDescription("Print the settings profile in use", PrintHelpWithNoArgs = false)]
 public sealed class ProfileCommand : CommandBase
 {
-    protected override Task ExecuteAsync(string[] commandArgs)
+    protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
     {
         var profile = GetParentCommand<ToolCommand>().Options.Profile.Value;
         IoService.WriteLine(profile ?? "default");
@@ -376,13 +383,17 @@ differently from them.
 `AddCliHelper` registers the command manager with the io service, and returns the configuration of the
 root commands: `AddCommand` adds a command, with a delegate adding its sub commands, and chains to add
 more commands at the same level. Then the root command is resolved from the container and run on the
-args: `RunAsync` parses them, and prints the help they ask for or executes the path of commands.
+args: `RunAsync` parses them, and prints the help they ask for or executes the path of commands. It also
+takes the cancellation token of the run: the application owns its source, and decides what cancels it,
+here the first Ctrl+C, while a second one ends the process. A command stopped by it ends the run with an
+`OperationCanceledException`.
 
 ```csharp
 using Etherna.CliHelper;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Threading;
 
 var services = new ServiceCollection();
 services.AddSingleton(TimeProvider.System);
@@ -397,15 +408,28 @@ services.AddCliHelper<ConsoleIoService>()
 await using var serviceProvider = services.BuildServiceProvider();
 var ioService = serviceProvider.GetRequiredService<IIoService>();
 
+// The first Ctrl+C cancels the run, a second one ends the process.
+var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = !cancellation.IsCancellationRequested;
+    cancellation.Cancel();
+};
+
 try
 {
-    await serviceProvider.GetRequiredService<ToolCommand>().RunAsync(args);
+    await serviceProvider.GetRequiredService<ToolCommand>().RunAsync(args, cancellation.Token);
     return 0;
 }
 catch (ArgumentException e)
 {
     ioService.WriteErrorLine(e.Message);
     return 1;
+}
+catch (OperationCanceledException)
+{
+    ioService.WriteErrorLine("Canceled.");
+    return 130; //like a process ended by Ctrl+C
 }
 ```
 
@@ -469,7 +493,7 @@ created. It accepts the options wherever `RunAsync` does, so `tool clock now -p 
 too, and a mistake of the user throws the same `ArgumentException`, once. The application reads what it
 needs with `GetOptions` and `GetArguments`, registers its services, builds the container, and executes the
 parsed command line with `ICommandManager.ExecuteAsync`, which prints the help the args ask for, or creates
-and executes the commands of the path.
+and executes the commands of the path. It takes the cancellation token of the run too, like `RunAsync`.
 
 ```csharp
 using Etherna.CliHelper;

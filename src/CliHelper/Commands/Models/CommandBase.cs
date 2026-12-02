@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -152,9 +153,11 @@ namespace Etherna.CliHelper.Commands.Models
         /// every command of the path can be anywhere after the command defining them, and before the command
         /// args. The options of the whole path, and the arguments of its last command, are parsed and verified
         /// before any command is executed, and every sub command is created when the one before it dispatches to
-        /// it.
+        /// it. Every command of the path receives the cancellation token in <see cref="ExecuteAsync"/>.
         /// </summary>
         /// <param name="args">Input args</param>
+        /// <param name="cancellationToken">The token cancelling the run, handed to every command of the path. The
+        /// application owns its source, and decides what cancels it, like Ctrl+C or a timeout</param>
         /// <returns>The task of the run</returns>
         /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
         /// missing argument, or they violate an option or argument requirement. The message is meant for the
@@ -164,7 +167,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// every read or in an unknown order, or has a requirement referencing an option or an argument not its
         /// own, or the last command of the path defines an argument name twice, a required argument after an
         /// optional one, or a variadic argument before the last one</exception>
-        public async Task RunAsync(string[] args)
+        public async Task RunAsync(string[] args, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(args);
 
@@ -175,7 +178,7 @@ namespace Etherna.CliHelper.Commands.Models
                 return;
             }
 
-            await ExecutePathAsync(parsedCommandLine).ConfigureAwait(false);
+            await ExecutePathAsync(parsedCommandLine, cancellationToken).ConfigureAwait(false);
         }
 
         // Protected methods.
@@ -184,11 +187,13 @@ namespace Etherna.CliHelper.Commands.Models
         /// select: an override calls <see cref="ExecuteSubCommandAsync"/> to continue the path.
         /// </summary>
         /// <param name="commandArgs">The args following the commands path, and its options</param>
+        /// <param name="cancellationToken">The token cancelling the run: the command hands it to what it awaits,
+        /// and to <see cref="ExecuteSubCommandAsync"/></param>
         /// <returns>The task of the execution</returns>
-        protected virtual async Task ExecuteAsync(string[] commandArgs)
+        protected virtual async Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
-            await ExecuteSubCommandAsync(commandArgs).ConfigureAwait(false);
+            await ExecuteSubCommandAsync(commandArgs, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -196,10 +201,11 @@ namespace Etherna.CliHelper.Commands.Models
         /// has this command as its <see cref="ParentCommand"/>.
         /// </summary>
         /// <param name="commandArgs">The args following the commands path, and its options</param>
+        /// <param name="cancellationToken">The token cancelling the run, handed to the sub command</param>
         /// <returns>The task of the execution</returns>
         /// <exception cref="ArgumentException">The args select no sub command: the command args are empty, or
         /// begin with an unknown command</exception>
-        protected async Task ExecuteSubCommandAsync(string[] commandArgs)
+        protected async Task ExecuteSubCommandAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
 
@@ -212,7 +218,7 @@ namespace Etherna.CliHelper.Commands.Models
             var subCommand = CommandManager.CreateCommand(
                 commandLine.Commands[subCommandPathIndex].CommandMap.CommandType);
             subCommand.SetExecution(commandLine, subCommandPathIndex, this);
-            await subCommand.ExecuteAsync(commandArgs).ConfigureAwait(false);
+            await subCommand.ExecuteAsync(commandArgs, cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -256,10 +262,10 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Execute the path of a parsed command line, as its first command.
         /// </summary>
-        internal async Task ExecutePathAsync(ParsedCommandLine parsedCommandLine)
+        internal async Task ExecutePathAsync(ParsedCommandLine parsedCommandLine, CancellationToken cancellationToken)
         {
             SetExecution(parsedCommandLine, 0, null);
-            await ExecuteAsync([.. parsedCommandLine.CommandArgs]).ConfigureAwait(false);
+            await ExecuteAsync([.. parsedCommandLine.CommandArgs], cancellationToken).ConfigureAwait(false);
         }
 
         internal static string[] GetCommandAliasesFromType(Type commandType) =>

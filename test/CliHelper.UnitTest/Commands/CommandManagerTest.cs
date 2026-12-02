@@ -18,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -57,9 +58,10 @@ namespace Etherna.CliHelper.Commands
                 recorder.CreatedCommands.Add(typeof(CopyCommand));
             }
 
-            protected override Task ExecuteAsync(string[] commandArgs)
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CopyArguments = Arguments;
+                recorder.CopyCancellationToken = cancellationToken;
                 recorder.CopyOptions = Options;
                 recorder.CopyProfile = workspace.Profile;
                 return Task.CompletedTask;
@@ -79,10 +81,12 @@ namespace Etherna.CliHelper.Commands
         private sealed class ExecutionRecorder
         {
             public CopyCommandArguments? CopyArguments { get; set; }
+            public CancellationToken CopyCancellationToken { get; set; }
             public CopyCommandOptions? CopyOptions { get; set; }
             public string? CopyProfile { get; set; }
             public List<Type> CreatedCommands { get; } = [];
             public Type[]? CreatedCommandsAtToolExecution { get; set; }
+            public CancellationToken ToolCancellationToken { get; set; }
         }
 
         [CommandDescription("A tool")]
@@ -96,10 +100,11 @@ namespace Etherna.CliHelper.Commands
                 recorder.CreatedCommands.Add(typeof(ToolCommand));
             }
 
-            protected override async Task ExecuteAsync(string[] commandArgs)
+            protected override async Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
             {
                 recorder.CreatedCommandsAtToolExecution = [.. recorder.CreatedCommands];
-                await ExecuteSubCommandAsync(commandArgs);
+                recorder.ToolCancellationToken = cancellationToken;
+                await ExecuteSubCommandAsync(commandArgs, cancellationToken);
             }
         }
 
@@ -172,6 +177,24 @@ namespace Etherna.CliHelper.Commands
             Assert.Same(commandLine.GetOptions<CopyCommandOptions>(), recorder.CopyOptions);
             Assert.Equal("a.txt", commandLine.GetArguments<CopyCommandArguments>().Source.Value);
             Assert.True(commandLine.GetOptions<CopyCommandOptions>().Force.IsFound);
+        }
+
+        [Fact]
+        public async Task ExecuteAsyncGivesTheCancellationTokenToEveryCommandOfThePath()
+        {
+            // Setup.
+            using var cancellation = new CancellationTokenSource();
+            var (services, commandLine) = Parse("copy", "a.txt");
+            services.AddSingleton(new Workspace(null));
+            await using var provider = services.BuildServiceProvider();
+
+            // Action.
+            await provider.GetRequiredService<ICommandManager>().ExecuteAsync(commandLine, cancellation.Token);
+
+            // Assert.
+            var recorder = provider.GetRequiredService<ExecutionRecorder>();
+            Assert.Equal(cancellation.Token, recorder.ToolCancellationToken);
+            Assert.Equal(cancellation.Token, recorder.CopyCancellationToken);
         }
 
         // The workspace the copy command asks for is not registered: creating it would fail.

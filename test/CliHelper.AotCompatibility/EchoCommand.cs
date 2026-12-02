@@ -13,6 +13,7 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using Etherna.CliHelper.Commands.Models;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -22,7 +23,7 @@ namespace Etherna.CliHelper.AotCompatibility
     internal sealed class EchoCommand(EchoFormatter formatter) : CommandBase
     {
         // Protected methods.
-        protected override Task ExecuteAsync(string[] commandArgs)
+        protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             IoService.WriteLine($"{CommandPathNames}: {formatter.Format(commandArgs)}");
             return Task.CompletedTask;
