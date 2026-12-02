@@ -28,9 +28,9 @@ namespace Etherna.CliHelper.Commands
         // Methods.
         /// <summary>
         /// Parse the args from a command. Args hold the sub commands to run, followed by the command args. The
-        /// options of every command of the path can be anywhere after the command defining them, and before the
-        /// command args. The options of the whole path, and the arguments of its last command, are set on new
-        /// instances and verified.
+        /// options of every command of the path can be anywhere after the command defining them, the command args
+        /// included, and "--" ends them: every arg after it is a command arg. The options of the whole path, and
+        /// the arguments of its last command, are set on new instances and verified.
         /// </summary>
         /// <param name="startCommandMap">The map of the command the args are parsed from</param>
         /// <param name="args">Input args</param>
@@ -51,13 +51,21 @@ namespace Etherna.CliHelper.Commands
             AddCommand(commands, optionsParser, startCommandMap);
             var leafCommandMap = startCommandMap;
             var leafArgsIndex = 0;
+            List<string> commandArgs = [];
             var argsIndex = 0;
             while (argsIndex < args.Length)
             {
                 var arg = args[argsIndex];
 
+                // End of the options.
+                if (arg == "--")
+                {
+                    commandArgs.AddRange(args[(argsIndex + 1)..]);
+                    break;
+                }
+
                 // Option, or help request.
-                if (arg.StartsWith('-'))
+                if (OptionsParser.IsOption(arg))
                 {
                     if (arg is "-h" or "--help" && !optionsParser.IsDefined(arg))
                         return new ParsedCommandLine([], commands, true);
@@ -66,15 +74,21 @@ namespace Etherna.CliHelper.Commands
                     continue;
                 }
 
-                // Sub command, or begin of command args.
-                var subCommandMap = leafCommandMap.SubCommandMaps.FirstOrDefault(m =>
-                    m.Name == arg || m.Aliases.Contains(arg));
-                if (subCommandMap is null)
-                    break;
+                // Sub command, until the first command arg.
+                var subCommandMap = commandArgs.Count == 0 ?
+                    leafCommandMap.SubCommandMaps.FirstOrDefault(m => m.Name == arg || m.Aliases.Contains(arg)) :
+                    null;
+                if (subCommandMap is not null)
+                {
+                    AddCommand(commands, optionsParser, subCommandMap);
+                    leafCommandMap = subCommandMap;
+                    leafArgsIndex = ++argsIndex;
+                    continue;
+                }
 
-                AddCommand(commands, optionsParser, subCommandMap);
-                leafCommandMap = subCommandMap;
-                leafArgsIndex = ++argsIndex;
+                // Command arg.
+                commandArgs.Add(arg);
+                argsIndex++;
             }
 
             // Ask for the help when nothing follows the leaf command.
@@ -82,9 +96,8 @@ namespace Etherna.CliHelper.Commands
                 return new ParsedCommandLine([], commands, true);
 
             // Verify option requirements of the whole path, and parse the arguments of the leaf command.
-            var commandArgs = args[argsIndex..];
             optionsParser.ValidateRequirements(leafCommandMap.PathNames);
-            commands[^1].Arguments?.ParseArgs(commandArgs, leafCommandMap.PathNames);
+            commands[^1].Arguments?.ParseArgs([.. commandArgs], leafCommandMap.PathNames);
 
             return new ParsedCommandLine(commandArgs, commands, false);
         }

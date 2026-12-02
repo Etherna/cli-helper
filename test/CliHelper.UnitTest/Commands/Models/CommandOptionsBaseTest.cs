@@ -138,11 +138,11 @@ namespace Etherna.CliHelper.Commands.Models
         // One option per count of args, each of different types, an enum one, and a converted one.
         private sealed class TypedOptions : CommandOptionsBase
         {
-            public CommandOption<int> One { get; } = new("-1", "--one", "One arg", defaultValue: 7);
-            public CommandOption<string, double> Two { get; } = new("-2", "--two", "Two args");
-            public CommandOption<int, string, Guid> Three { get; } = new("-3", "--three", "Three args");
-            public CommandOption<int, int, int, int> Four { get; } = new("-4", "--four", "Four args");
-            public CommandOption<int, string, double, Guid, TimeSpan> Five { get; } = new("-5", "--five", "Five args");
+            public CommandOption<int> One { get; } = new("-o", "--one", "One arg", defaultValue: 7);
+            public CommandOption<string, double> Two { get; } = new("-w", "--two", "Two args");
+            public CommandOption<int, string, Guid> Three { get; } = new("-e", "--three", "Three args");
+            public CommandOption<int, int, int, int> Four { get; } = new("-f", "--four", "Four args");
+            public CommandOption<int, string, double, Guid, TimeSpan> Five { get; } = new("-v", "--five", "Five args");
             public CommandEnumOption<Severity> Level { get; } = new("-l", "--level", "Level", defaultValue: Severity.Medium);
             public CommandConvertedOption<TimeSpan> Ttl { get; } = new("-t", "--ttl", "Days to live", ParseDays);
 
@@ -321,7 +321,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         [Theory]
         [InlineData(new[] { "--one", "x" }, "'x' is not a valid int32 for --one.")]
-        [InlineData(new[] { "-1x" }, "'x' is not a valid int32 for -1.")]                     //attached arg
+        [InlineData(new[] { "-ox" }, "'x' is not a valid int32 for -o.")]                     //attached arg
         [InlineData(new[] { "--two", "a", "1,5" }, "'1,5' is not a valid double for --two.")]  //no group separators: not 15
         [InlineData(new[] { "--five", "5", "c", "2.5", "not-a-guid", "01:30:00" }, "'not-a-guid' is not a valid guid for --five.")]
         [InlineData(new[] { "--five", "5" }, "--five requires 5 args: int32 string double guid timespan.")]
@@ -404,6 +404,24 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Assert.
             Assert.Equal(4, parsedArgs);
+        }
+
+        [Theory]
+        [InlineData(new[] { "--alpha", "-3", "--beta" }, 1)]   //a negative number
+        [InlineData(new[] { "--alpha", "-", "--beta" }, 1)]    //a dash alone
+        [InlineData(new[] { "--alpha", "--", "--beta" }, 2)]   //the end of the options, counted with them
+        public void ParseArgsStopsAtTheFirstArgThatIsNotAnOption(string[] args, int expectedParsedArgs)
+        {
+            // Setup.
+            var options = new TestOptions();
+
+            // Action.
+            var parsedArgs = options.ParseArgs(args);
+
+            // Assert.
+            Assert.Equal(expectedParsedArgs, parsedArgs);
+            Assert.True(options.Alpha.IsFound);
+            Assert.False(options.Beta.IsFound);
         }
 
         [Fact]

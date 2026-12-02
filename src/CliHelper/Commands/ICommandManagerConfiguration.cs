@@ -44,7 +44,8 @@ namespace Etherna.CliHelper.Commands
         /// result gives the options and the arguments the args set, to configure the services the commands
         /// depend on, and is then executed with <see cref="ICommandManager.ExecuteAsync"/>. Args hold the sub
         /// commands to run, followed by the command args. The options of every command of the path can be
-        /// anywhere after the command defining them, and before the command args.
+        /// anywhere after the command defining them, the command args included, and "--" ends them: every arg
+        /// after it is a command arg.
         /// </summary>
         /// <typeparam name="TCommand">The type of the command the args are parsed from, like the root
         /// command</typeparam>

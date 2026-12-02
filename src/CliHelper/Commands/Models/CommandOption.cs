@@ -34,14 +34,15 @@ namespace Etherna.CliHelper.Commands.Models
     {
         // Fields.
         private static readonly Regex longNameRegex = new("^--[A-Za-z0-9-]+$");
-        private static readonly Regex shortNameRegex = new("^-[A-Za-z0-9]$");
+        // A dash followed by a digit is a value, like the negative number "-3": no short name is a digit.
+        private static readonly Regex shortNameRegex = new("^-[A-Za-z]$");
 
         // Constructors.
         /// <summary>
         /// Define an option requiring no args, a flag.
         /// </summary>
-        /// <param name="shortName">The short name, a dash and a letter or digit like <c>-n</c>, or null for
-        /// none</param>
+        /// <param name="shortName">The short name, a dash and a letter like <c>-n</c>, or null for none. Not a
+        /// digit: a dash followed by a digit is a value, like the negative number <c>-3</c></param>
         /// <param name="longName">The long name, two dashes and letters, digits or dashes like <c>--name</c></param>
         /// <param name="description">The description of the option, in the help</param>
         /// <param name="declarationFilePath">The file declaring the option, set by the compiler</param>

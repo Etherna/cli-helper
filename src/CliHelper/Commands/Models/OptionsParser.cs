@@ -63,6 +63,14 @@ namespace Etherna.CliHelper.Commands.Models
             owners.Any(o => o.Definitions.Any(d => HasName(d, optName)));
 
         /// <summary>
+        /// Whether an arg is an option: it starts with a dash, and is neither a dash alone, nor the "--" ending
+        /// the options, nor a dash followed by a digit, like the negative number "-3". No option is named by a
+        /// digit
+        /// </summary>
+        public static bool IsOption(string arg) =>
+            arg.Length > 1 && arg[0] == '-' && arg != "--" && !char.IsAsciiDigit(arg[1]);
+
+        /// <summary>
         /// Parse the option arg at the index, with the following args it requires
         /// </summary>
         /// <param name="args">Input args</param>
