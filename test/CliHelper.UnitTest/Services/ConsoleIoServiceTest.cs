@@ -41,12 +41,23 @@ namespace Etherna.CliHelper.Services
         }
 
         // Data.
+        public static TheoryData<int, string[], string> ProgressesAndTheirLine => new()
+        {
+            { 80, ["10%", "100%"], "\r10%\r100%" },
+            { 80, ["1000 chunks", "done"], "\r1000 chunks\rdone       " },     //spaces cover the longer progress
+            { 10, ["0123456789", "012345678"], "\r012345678\r012345678" },   //cut, leaving the last column free
+            { 0, ["0123456789"], "\r0123456789" }                             //a terminal telling no width
+        };
+
         public static TheoryData<Action<ConsoleIoService>, string, string> WritesAndTheirStreams => new()
         {
             { io => io.Write("data"), "data", "" },
             { io => io.WriteLine("data"), "data" + Environment.NewLine, "" },
+            { io => io.WriteSuccess("data"), "data", "" },
+            { io => io.WriteSuccessLine("data"), "data" + Environment.NewLine, "" },
             { io => io.WriteError("failure"), "", "failure" },
-            { io => io.WriteErrorLine("failure"), "", "failure" + Environment.NewLine }
+            { io => io.WriteErrorLine("failure"), "", "failure" + Environment.NewLine },
+            { io => io.WriteException(new InvalidOperationException("failure")), "", "InvalidOperationException: failure" + Environment.NewLine }
         };
 
         // Methods.
@@ -194,6 +205,45 @@ namespace Etherna.CliHelper.Services
             Assert.False(isKeyRead);
         }
 
+        // The color depth is the one of the output of the test process: whatever it is, the write ends the
+        // progress line before writing the value.
+        [Fact]
+        public void WriteInAColorClosesTheProgressLineOnATerminal()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(false, () => 80);
+            ioService.WriteProgress("50%");
+
+            // Action.
+            ioService.Write("data", Color.Red);
+
+            // Assert.
+            Assert.StartsWith("\r50%" + Environment.NewLine, output.ToString(), StringComparison.Ordinal);
+            Assert.Contains("data", output.ToString(), StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [MemberData(nameof(WritesAndTheirStreams))]
+        public void WriteMethodsCloseTheProgressLineOnATerminal(
+            Action<ConsoleIoService> write,
+            string expectedOutput,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(false, () => 80);
+            ioService.WriteProgress("50%");
+
+            // Action.
+            write(ioService);
+            ioService.WriteLine("end");
+
+            // Assert.
+            Assert.Equal(
+                "\r50%" + Environment.NewLine + expectedOutput + "end" + Environment.NewLine,
+                output.ToString());
+            Assert.Equal(expectedError, error.ToString());
+        }
+
         [Theory]
         [MemberData(nameof(WritesAndTheirStreams))]
         public void WriteMethodsWriteOnTheirStandardStream(
@@ -210,6 +260,38 @@ namespace Etherna.CliHelper.Services
             // Assert.
             Assert.Equal(expectedOutput, output.ToString());
             Assert.Equal(expectedError, error.ToString());
+        }
+
+        [Theory]
+        [MemberData(nameof(ProgressesAndTheirLine))]
+        public void WriteProgressRewritesItsLineOnATerminal(int windowWidth, string[] progresses, string expectedOutput)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(false, () => windowWidth);
+
+            // Action.
+            foreach (var progress in progresses)
+                ioService.WriteProgress(progress);
+
+            // Assert.
+            Assert.Equal(expectedOutput, output.ToString());
+        }
+
+        [Fact]
+        public void WriteProgressWritesALineOnARedirectedOutput()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(true, () => throw new InvalidOperationException("width read"));
+
+            // Action.
+            ioService.WriteProgress("10%");
+            ioService.WriteProgress("100%");
+            ioService.WriteLine("end");
+
+            // Assert.
+            Assert.Equal(
+                "10%" + Environment.NewLine + "100%" + Environment.NewLine + "end" + Environment.NewLine,
+                output.ToString());
         }
     }
 }
