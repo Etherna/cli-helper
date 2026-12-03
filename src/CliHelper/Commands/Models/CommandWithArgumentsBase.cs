@@ -31,9 +31,11 @@ namespace Etherna.CliHelper.Commands.Models
     {
         // Properties.
         /// <summary>
-        /// The arguments of the command, set from the args when it is executed.
+        /// The arguments of the command, set from the args when it is executed, unless they select one of its sub
+        /// commands.
         /// </summary>
-        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        /// <exception cref="InvalidOperationException">The command is not being executed, or the args select one
+        /// of its sub commands</exception>
         public new TArguments Arguments => GetExecutionArguments<TArguments>();
 
         // Methods.

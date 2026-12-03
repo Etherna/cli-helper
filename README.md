@@ -114,7 +114,10 @@ A command declares its description with `CommandDescription`, shown in its help 
 parent, and what it takes from the args with the class it derives from: `CommandBase` for neither
 arguments nor options, `CommandWithOptionsBase<TOptions>` for options, `CommandWithArgumentsBase<TArguments>`
 for arguments, and `CommandBase<TArguments, TOptions>` for both. A command with sub commands runs nothing
-by itself: the default `ExecuteAsync` dispatches to the sub command the args select. A leaf command
+by itself: the default `ExecuteAsync` dispatches to the sub command the args select, and args selecting
+none are refused before any command runs, unless the command declares arguments of its own. Such a command
+overrides `ExecuteAsync`, and reads `IsSubCommandSelected` to dispatch with `ExecuteSubCommandAsync`, or to
+read its `Arguments`, set only when the args select none of its sub commands. A leaf command
 overrides `ExecuteAsync`, writes through `IoService`, and hands the cancellation token of the run it
 receives to what it awaits. By default a command followed by nothing in the
 args prints its help: a command that runs with no args declares `PrintHelpWithNoArgs = false`.
@@ -333,7 +336,8 @@ Run 'tool clock later -h' or 'tool clock later --help' to print help.
 The arguments and the options write their own section of the help. A class overriding `AppendHelp` adds to
 it, like the format of a file that an argument names, through the `HelpBuilder` it receives: `AppendHeader`
 writes a section header and `AppendName` a name the user types, in the colors of the rest of the help. The
-arguments overriding `UsageHelpString` change how the usage line names them.
+arguments overriding `UsageHelpString` change how the usage line names them. A command with sub commands
+and arguments of its own shows them as alternatives, like `tool remote (COMMAND | NAME)`.
 
 ### Read what a parent command holds
 
