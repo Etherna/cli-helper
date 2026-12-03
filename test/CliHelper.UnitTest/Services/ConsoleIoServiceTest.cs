@@ -15,8 +15,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Xunit;
 
@@ -25,7 +27,7 @@ namespace Etherna.CliHelper.Services
     // Console.Out and Console.Error are shared by the whole process: the tests redirecting them run alone.
     [Collection(nameof(ConsoleIoServiceTest))]
     [CollectionDefinition(nameof(ConsoleIoServiceTest), DisableParallelization = true)]
-    public sealed class ConsoleIoServiceTest : IDisposable
+    public sealed partial class ConsoleIoServiceTest : IDisposable
     {
         // Fields.
         private readonly StringWriter error = new();
@@ -47,6 +49,17 @@ namespace Etherna.CliHelper.Services
             { 80, ["1000 chunks", "done"], "\r1000 chunks\rdone       " },     //spaces cover the longer progress
             { 10, ["0123456789", "012345678"], "\r012345678\r012345678" },   //cut, leaving the last column free
             { 0, ["0123456789"], "\r0123456789" }                             //a terminal telling no width
+        };
+
+        public static TheoryData<Action<ConsoleIoService, bool>, string, string> TimeStampedWritesAndTheirStreams => new()
+        {
+            { (io, addTimeStamp) => io.Write("data", addTimeStamp), "data", "" },
+            { (io, addTimeStamp) => io.WriteLine("data", addTimeStamp), "data" + Environment.NewLine, "" },
+            { (io, addTimeStamp) => io.WriteProgress("data", addTimeStamp), "data" + Environment.NewLine, "" },
+            { (io, addTimeStamp) => io.WriteSuccess("data", addTimeStamp), "data", "" },
+            { (io, addTimeStamp) => io.WriteSuccessLine("data", addTimeStamp), "data" + Environment.NewLine, "" },
+            { (io, addTimeStamp) => io.WriteError("data", addTimeStamp), "", "data" },
+            { (io, addTimeStamp) => io.WriteErrorLine("data", addTimeStamp), "", "data" + Environment.NewLine }
         };
 
         public static TheoryData<Action<ConsoleIoService>, string, string> WritesAndTheirStreams => new()
@@ -205,6 +218,54 @@ namespace Etherna.CliHelper.Services
             Assert.False(isKeyRead);
         }
 
+        // On a redirected output, so that a progress is a line.
+        [Theory]
+        [MemberData(nameof(TimeStampedWritesAndTheirStreams))]
+        public void TimeStampedWritesStartWithTheUtcTimeStampWhenAsked(
+            Action<ConsoleIoService, bool> write,
+            string expectedOutput,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(true, () => 80);
+            var before = DateTime.UtcNow;
+
+            // Action.
+            write(ioService, true);
+
+            // Assert.
+            var isWrittenOnOutput = expectedOutput.Length > 0;
+            var written = isWrittenOnOutput ? output.ToString() : error.ToString();
+            var match = TimeStampRegex().Match(written);
+            Assert.True(match.Success, written);
+            Assert.Equal(isWrittenOnOutput ? expectedOutput : expectedError, written[match.Length..]);
+            Assert.Equal("", isWrittenOnOutput ? error.ToString() : output.ToString());
+            var timeStamp = DateTime.ParseExact(
+                match.Groups["timeStamp"].Value,
+                "yyyy-MM-dd HH:mm:ss.fff",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            Assert.InRange(timeStamp, before.AddMilliseconds(-1), DateTime.UtcNow);
+        }
+
+        [Theory]
+        [MemberData(nameof(TimeStampedWritesAndTheirStreams))]
+        public void TimeStampedWritesWriteTheValueAloneWithNoTimeStampAsked(
+            Action<ConsoleIoService, bool> write,
+            string expectedOutput,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(true, () => 80);
+
+            // Action.
+            write(ioService, false);
+
+            // Assert.
+            Assert.Equal(expectedOutput, output.ToString());
+            Assert.Equal(expectedError, error.ToString());
+        }
+
         // The color depth is the one of the output of the test process: whatever it is, the write ends the
         // progress line before writing the value.
         [Fact]
@@ -262,6 +323,23 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
+        [Fact]
+        public void WriteProgressKeepsTheTimeStampOnItsLineOnATerminal()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(false, () => 80);
+
+            // Action.
+            ioService.WriteProgress("data", true);
+
+            // Assert.
+            var written = output.ToString();
+            Assert.StartsWith("\r", written, StringComparison.Ordinal);
+            var match = TimeStampRegex().Match(written[1..]);
+            Assert.True(match.Success, written);
+            Assert.Equal("data", written[(1 + match.Length)..]);
+        }
+
         [Theory]
         [MemberData(nameof(ProgressesAndTheirLine))]
         public void WriteProgressRewritesItsLineOnATerminal(int windowWidth, string[] progresses, string expectedOutput)
@@ -293,5 +371,9 @@ namespace Etherna.CliHelper.Services
                 "10%" + Environment.NewLine + "100%" + Environment.NewLine + "end" + Environment.NewLine,
                 output.ToString());
         }
+
+        // Helpers.
+        [GeneratedRegex(@"^\[(?<timeStamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] ")]
+        private static partial Regex TimeStampRegex();
     }
 }

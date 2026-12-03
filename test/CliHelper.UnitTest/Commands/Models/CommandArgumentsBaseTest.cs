@@ -66,14 +66,25 @@ namespace Etherna.CliHelper.Commands.Models
             public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public string? ReadLine() => null;
             public void Write(string? value) => output.Append(value);
+            public void Write(string? value, bool addTimeStamp) => throw new NotSupportedException();
             public void Write(string? value, System.Drawing.Color foregroundColor)
             {
                 ColoredWrites.Add((value, foregroundColor));
                 output.Append(value);
             }
             public void WriteError(string value) => error.Append(value);
+            public void WriteError(string value, bool addTimeStamp) => throw new NotSupportedException();
             public void WriteErrorLine(string value) => error.AppendLine(value);
+            public void WriteErrorLine(string value, bool addTimeStamp) => throw new NotSupportedException();
+            public void WriteException(Exception exception) => throw new NotSupportedException();
             public void WriteLine(string? value = null) => output.AppendLine(value);
+            public void WriteLine(string? value, bool addTimeStamp) => throw new NotSupportedException();
+            public void WriteProgress(string value) => throw new NotSupportedException();
+            public void WriteProgress(string value, bool addTimeStamp) => throw new NotSupportedException();
+            public void WriteSuccess(string value) => throw new NotSupportedException();
+            public void WriteSuccess(string value, bool addTimeStamp) => throw new NotSupportedException();
+            public void WriteSuccessLine(string value) => throw new NotSupportedException();
+            public void WriteSuccessLine(string value, bool addTimeStamp) => throw new NotSupportedException();
         }
 
         public enum Color { Red, Green, Blue }

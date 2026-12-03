@@ -128,6 +128,9 @@ namespace Etherna.CliHelper.Services
             }
         }
 
+        /// <inheritdoc />
+        public void Write(string? value, bool addTimeStamp) => Write(addTimeStamp ? AddTimeStamp(value) : value);
+
         /// <summary>
         /// Write a value to the standard output in a color, as the terminal can show it: see
         /// <see cref="ConsoleIoService"/>.
@@ -176,6 +179,10 @@ namespace Etherna.CliHelper.Services
         }
 
         /// <inheritdoc />
+        public void WriteError(string value, bool addTimeStamp) =>
+            WriteError(addTimeStamp ? AddTimeStamp(value) : value);
+
+        /// <inheritdoc />
         public void WriteErrorLine(string value)
         {
             lock (writeLock)
@@ -186,6 +193,10 @@ namespace Etherna.CliHelper.Services
                 Console.ResetColor();
             }
         }
+
+        /// <inheritdoc />
+        public void WriteErrorLine(string value, bool addTimeStamp) =>
+            WriteErrorLine(addTimeStamp ? AddTimeStamp(value) : value);
 
         /// <summary>
         /// Write an exception explaining the error just written, as its type and its message
@@ -212,6 +223,10 @@ namespace Etherna.CliHelper.Services
                 Console.WriteLine(value);
             }
         }
+
+        /// <inheritdoc />
+        public void WriteLine(string? value, bool addTimeStamp) =>
+            WriteLine(addTimeStamp ? AddTimeStamp(value) : value);
 
         /// <summary>
         /// Write the progress of a long task. On a terminal it replaces the progress written before on the same
@@ -241,6 +256,10 @@ namespace Etherna.CliHelper.Services
             }
         }
 
+        /// <inheritdoc />
+        public void WriteProgress(string value, bool addTimeStamp) =>
+            WriteProgress(addTimeStamp ? AddTimeStamp(value) : value);
+
         /// <summary>
         /// Write a success to the standard output, in dark green while the output isn't redirected.
         /// </summary>
@@ -257,6 +276,15 @@ namespace Etherna.CliHelper.Services
         }
 
         /// <summary>
+        /// Write a success to the standard output, in dark green while the output isn't redirected, starting with
+        /// the time stamp when asked: see <see cref="WriteLine(string?, bool)"/>.
+        /// </summary>
+        /// <param name="value">The success to write</param>
+        /// <param name="addTimeStamp">Whether the success starts with the time stamp</param>
+        public void WriteSuccess(string value, bool addTimeStamp) =>
+            WriteSuccess(addTimeStamp ? AddTimeStamp(value) : value);
+
+        /// <summary>
         /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
         /// line terminator.
         /// </summary>
@@ -271,6 +299,16 @@ namespace Etherna.CliHelper.Services
                 Console.ResetColor();
             }
         }
+
+        /// <summary>
+        /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
+        /// line terminator, and starting with the time stamp when asked: see
+        /// <see cref="WriteLine(string?, bool)"/>.
+        /// </summary>
+        /// <param name="value">The success to write</param>
+        /// <param name="addTimeStamp">Whether the line starts with the time stamp</param>
+        public void WriteSuccessLine(string value, bool addTimeStamp) =>
+            WriteSuccessLine(addTimeStamp ? AddTimeStamp(value) : value);
 
         // Helpers.
         /// <summary>
@@ -363,6 +401,9 @@ namespace Etherna.CliHelper.Services
 
             return readKey();
         }
+
+        private static string AddTimeStamp(string? value) =>
+            string.Create(CultureInfo.InvariantCulture, $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] {value}");
 
         /// <summary>
         /// End the progress line open on the terminal, leaving the last progress on it, so that the next write

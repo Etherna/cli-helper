@@ -14,6 +14,7 @@
 
 using Etherna.CliHelper.Services;
 using System;
+using System.Drawing;
 using System.Text;
 using System.Threading;
 
@@ -34,8 +35,20 @@ namespace Etherna.CliHelper.AotCompatibility
         public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public string? ReadLine() => null;
         public void Write(string? value) => output.Append(value);
+        public void Write(string? value, bool addTimeStamp) => throw new NotSupportedException();
+        public void Write(string? value, Color foregroundColor) => output.Append(value);
         public void WriteError(string value) => throw new NotSupportedException();
+        public void WriteError(string value, bool addTimeStamp) => throw new NotSupportedException();
         public void WriteErrorLine(string value) => throw new NotSupportedException();
+        public void WriteErrorLine(string value, bool addTimeStamp) => throw new NotSupportedException();
+        public void WriteException(Exception exception) => throw new NotSupportedException();
         public void WriteLine(string? value = null) => output.AppendLine(value);
+        public void WriteLine(string? value, bool addTimeStamp) => throw new NotSupportedException();
+        public void WriteProgress(string value) => throw new NotSupportedException();
+        public void WriteProgress(string value, bool addTimeStamp) => throw new NotSupportedException();
+        public void WriteSuccess(string value) => throw new NotSupportedException();
+        public void WriteSuccess(string value, bool addTimeStamp) => throw new NotSupportedException();
+        public void WriteSuccessLine(string value) => throw new NotSupportedException();
+        public void WriteSuccessLine(string value, bool addTimeStamp) => throw new NotSupportedException();
     }
 }

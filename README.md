@@ -535,7 +535,7 @@ terminal sequences; the nearest of the 256 colors where `TERM` names them, like 
 nearest `ConsoleColor` elsewhere, tinted by the theme of the terminal. It writes no color where .NET writes
 none, on a redirected output, so `tool --help > help.txt` holds plain text, and when `NO_COLOR` is set, nor
 when `TERM` is `dumb`. A command writes in color through the same io service, with
-`IoService.Write(value, color)`: an `IIoService` that doesn't implement it writes the value uncolored.
+`IoService.Write(value, color)`.
 
 ### Write the log of a long run
 
@@ -546,9 +546,7 @@ green on a terminal as the errors are in dark red, and `WriteException` writes t
 the exception explaining the error just written, on the standard error, uncolored. `WriteProgress` writes
 the progress of a long task: on a terminal it rewrites its line in place, cut to the width of the terminal,
 and the next write of any kind ends the line, leaving the last progress on it; on a redirected output each
-progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%. The
-interface implements them for an `IIoService` that writes on no terminal: the successes and the progresses
-are written as lines, the exception as an error line.
+progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%.
 
 ```csharp
 using Etherna.CliHelper.Services;
