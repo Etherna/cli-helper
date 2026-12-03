@@ -35,9 +35,9 @@ namespace Etherna.CliHelper.Commands
         /// <param name="startCommandMap">The map of the command the args are parsed from</param>
         /// <param name="args">Input args</param>
         /// <returns>The parsed command line</returns>
-        /// <exception cref="ArgumentException">The args are not valid, like an unknown option or a missing
-        /// argument, or they violate option or argument requirements, all of them listed in the message. The
-        /// message is meant for the user</exception>
+        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
+        /// missing argument, or they violate option or argument requirements, all of them listed in the message.
+        /// The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
         /// defined by one of its ancestors, or declares an option or an argument returning a new instance on
         /// every read or in an unknown order, or has a requirement referencing an option or an argument not its
@@ -95,9 +95,22 @@ namespace Etherna.CliHelper.Commands
             if (leafArgsIndex == args.Length && leafCommandMap.PrintHelpWithNoArgs)
                 return new ParsedCommandLine([], commands, true);
 
-            // Verify option requirements of the whole path, and parse the arguments of the leaf command.
+            // A leaf with sub commands and no arguments runs only through its sub commands: the args must select
+            // one, and none of the commands of the path is executed when they don't.
+            var leafArguments = leafCommandMap.CreateArguments();
+            if (leafCommandMap.SubCommandMaps.Any() && leafArguments is null)
+                throw new ArgumentException(commandArgs.Count == 0 ?
+                    $"{leafCommandMap.PathNames}: COMMAND is required." :
+                    $"{leafCommandMap.PathNames}: '{commandArgs[0]}' is not a valid command.");
+
+            // Verify option requirements of the whole path, and parse the arguments of the leaf command: the
+            // commands before it take none.
             optionsParser.ValidateRequirements(leafCommandMap.PathNames);
-            commands[^1].Arguments?.ParseArgs([.. commandArgs], leafCommandMap.PathNames);
+            if (leafArguments is not null)
+            {
+                leafArguments.ParseArgs([.. commandArgs], leafCommandMap.PathNames);
+                commands[^1] = new ParsedCommand(leafCommandMap, leafArguments, commands[^1].Options);
+            }
 
             return new ParsedCommandLine(commandArgs, commands, false);
         }
@@ -112,7 +125,7 @@ namespace Etherna.CliHelper.Commands
             if (options is not null)
                 optionsParser.AddOptions(options, commandMap.PathNames);
 
-            commands.Add(new(commandMap, commandMap.CreateArguments(), options));
+            commands.Add(new(commandMap, null, options));
         }
     }
 }

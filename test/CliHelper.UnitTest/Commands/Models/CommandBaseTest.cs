@@ -661,15 +661,15 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.False(result.Recorder.RootExecuted);
         }
 
-        // A command with sub commands could handle the args itself, so an invalid sub command is found by
-        // the dispatch, after the commands before it have been executed.
+        // A command with sub commands and no arguments runs only through its sub commands: the args must select
+        // one, before any command of the path is executed.
         [Theory]
         [InlineData(new[] { "-k", "KEY" }, "root: COMMAND is required.")]
         [InlineData(new[] { "unknown" }, "root: 'unknown' is not a valid command.")]
         [InlineData(new[] { "resource", "unknown" }, "root resource: 'unknown' is not a valid command.")]
         [InlineData(new[] { "r", "unknown" }, "root resource: 'unknown' is not a valid command.")]
         [InlineData(new[] { "unknown", "echo" }, "root: 'unknown' is not a valid command.")] //a command name after a command arg is an arg
-        public async Task RunAsyncRejectsInvalidSubCommandsOnDispatch(string[] args, string expectedMessage)
+        public async Task RunAsyncRejectsInvalidSubCommandsBeforeExecutingAnyCommand(string[] args, string expectedMessage)
         {
             // Action.
             var result = await RunAsync(args);
@@ -677,6 +677,7 @@ namespace Etherna.CliHelper.Commands.Models
             // Assert.
             Assert.IsType<ArgumentException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
+            Assert.False(result.Recorder.RootExecuted);
         }
 
         [Theory]

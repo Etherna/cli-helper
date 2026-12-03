@@ -28,9 +28,14 @@ namespace Etherna.CliHelper.Commands
         // The command tree:
         //   tool          -p/--profile string, --retries int32 (min 1)
         //   ├── copy      -f/--force, SOURCE string, [TARGET string]
-        //   └── status    runs with no args
+        //   ├── status    runs with no args
+        //   └── remote    NAME string, its own argument beside its sub command
+        //       └── add   runs with no args
         // The service collection it is registered on is never built into a container: the parse reads the
         // command types, and creates no command.
+        [CommandDescription("Add a remote", PrintHelpWithNoArgs = false)]
+        private sealed class AddCommand : CommandBase;
+
         [CommandDescription("Copy a file")]
         private sealed class CopyCommand : CommandBase<CopyCommandArguments, CopyCommandOptions>;
 
@@ -47,6 +52,14 @@ namespace Etherna.CliHelper.Commands
 
         [CommandDescription("Not a command of the tree")]
         private sealed class OrphanCommand : CommandBase;
+
+        [CommandDescription("Show a remote")]
+        private sealed class RemoteCommand : CommandWithArgumentsBase<RemoteCommandArguments>;
+
+        private sealed class RemoteCommandArguments : CommandArgumentsBase
+        {
+            public CommandArgument<string> Name { get; } = new("NAME", "Remote to show");
+        }
 
         [CommandDescription("Print the status", PrintHelpWithNoArgs = false)]
         private sealed class StatusCommand : CommandBase;
@@ -67,7 +80,7 @@ namespace Etherna.CliHelper.Commands
 
         // Tests.
         // Like a run, which prints the help of the command reached so far: the args following the request are
-        // not read, and nothing is verified.
+        // not read, nothing is verified, and no arguments are set.
         [Theory]
         [InlineData("copy")]                             //nothing follows a command printing its help with no args
         [InlineData("copy", "-h")]                       //without its required argument
@@ -81,6 +94,7 @@ namespace Etherna.CliHelper.Commands
             Assert.True(commandLine.IsHelpRequested);
             Assert.Equal([typeof(ToolCommand), typeof(CopyCommand)], commandLine.CommandPathTypes);
             Assert.Empty(commandLine.CommandArgs);
+            Assert.Throws<InvalidOperationException>(commandLine.GetArguments<CopyCommandArguments>);
         }
 
         [Fact]
@@ -100,6 +114,18 @@ namespace Etherna.CliHelper.Commands
             Assert.Null(second.GetOptions<ToolCommandOptions>().Profile.Value);
             Assert.True(second.GetOptions<CopyCommandOptions>().Force.IsFound);
             Assert.Equal("b.txt", second.GetArguments<CopyCommandArguments>().Source.Value);
+        }
+
+        // A command with sub commands and arguments of its own takes the args selecting none of them.
+        [Fact]
+        public void ParseGivesTheArgsSelectingNoSubCommandToTheArgumentsOfTheCommand()
+        {
+            // Action.
+            var commandLine = BuildConfiguration().Parse<ToolCommand>(["remote", "origin"]);
+
+            // Assert.
+            Assert.Equal([typeof(ToolCommand), typeof(RemoteCommand)], commandLine.CommandPathTypes);
+            Assert.Equal("origin", commandLine.GetArguments<RemoteCommandArguments>().Name.Value);
         }
 
         // The options of a command are accepted anywhere after it, like in a run: a root option following a sub
@@ -140,6 +166,8 @@ namespace Etherna.CliHelper.Commands
         [InlineData(new[] { "copy", "-f" }, "tool copy: SOURCE is required.")]
         [InlineData(new[] { "copy", "a.txt", "b.txt", "c.txt" }, "tool copy: unexpected argument 'c.txt'.")]
         [InlineData(new[] { "--retries", "x", "status" }, "tool: 'x' is not a valid int32 for --retries.")]
+        [InlineData(new[] { "vimeo" }, "tool: 'vimeo' is not a valid command.")]
+        [InlineData(new[] { "-p", "work" }, "tool: COMMAND is required.")] //only options follow the command
         public void ParseRejectsInvalidArgs(string[] args, string expectedMessage)
         {
             // Setup.
@@ -162,6 +190,21 @@ namespace Etherna.CliHelper.Commands
                 () => configuration.Parse<ToolCommand>(["status", "--retries", "0"]));
             Assert.Equal(
                 $"tool status: invalid options:{Environment.NewLine}  --retries has min value 1.",
+                exception.Message);
+        }
+
+        // A command with arguments of its own takes none when the args select one of its sub commands.
+        [Fact]
+        public void ParseSetsTheArgumentsOfTheLastCommandOfThePathOnly()
+        {
+            // Action.
+            var commandLine = BuildConfiguration().Parse<ToolCommand>(["remote", "add"]);
+
+            // Assert.
+            Assert.Equal([typeof(ToolCommand), typeof(RemoteCommand), typeof(AddCommand)], commandLine.CommandPathTypes);
+            var exception = Assert.Throws<InvalidOperationException>(commandLine.GetArguments<RemoteCommandArguments>);
+            Assert.Equal(
+                "The args of 'tool remote add' set no arguments RemoteCommandArguments: they set the ones of the last command of the path, unless they ask for its help",
                 exception.Message);
         }
 
@@ -189,6 +232,8 @@ namespace Etherna.CliHelper.Commands
             new ServiceCollection().AddCliHelper<ConsoleIoService>()
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>()
-                    .AddCommand<StatusCommand>());
+                    .AddCommand<StatusCommand>()
+                    .AddCommand<RemoteCommand>(remote => remote
+                        .AddCommand<AddCommand>()));
     }
 }

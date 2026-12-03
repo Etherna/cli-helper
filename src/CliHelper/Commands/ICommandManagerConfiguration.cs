@@ -51,9 +51,9 @@ namespace Etherna.CliHelper.Commands
         /// command</typeparam>
         /// <param name="args">Input args</param>
         /// <returns>The parsed command line</returns>
-        /// <exception cref="ArgumentException">The args are not valid, like an unknown option or a missing
-        /// argument, or they violate option or argument requirements, all of them listed in the message. The
-        /// message is meant for the user</exception>
+        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
+        /// missing argument, or they violate option or argument requirements, all of them listed in the message.
+        /// The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">The command type is not registered, or a command of the
         /// path defines an option name already defined by one of its ancestors, or declares an option or an
         /// argument returning a new instance on every read or in an unknown order, or has a requirement

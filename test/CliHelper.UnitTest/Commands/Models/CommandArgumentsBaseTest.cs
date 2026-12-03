@@ -40,7 +40,20 @@ namespace Etherna.CliHelper.Commands.Models
         //   ├── late      [NAME], ID, required after an optional argument
         //   ├── greedy    WORDS..., NAME, variadic before the last argument
         //   ├── foreign   VALUE string, a requirement on an argument of another instance
-        //   └── report    -v/--verbose, FORMAT string, with a help extended by its arguments and its options
+        //   ├── report    -v/--verbose, FORMAT string, with a help extended by its arguments and its options
+        //   └── remote    NAME string, [FIELD string], its own arguments beside its sub command
+        //       └── add   runs with no args, reading the arguments of its parent
+        [CommandDescription("Add a remote", PrintHelpWithNoArgs = false)]
+        private sealed class AddCommand(ExecutionRecorder recorder) : CommandBase
+        {
+            protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
+            {
+                recorder.RemoteAdded = true;
+                recorder.RemoteArgumentsException = Record.Exception(() => GetParentCommand<RemoteCommand>().Arguments);
+                return Task.CompletedTask;
+            }
+        }
+
         private sealed class CapturingIoService : IIoService
         {
             private readonly StringBuilder error = new();
@@ -92,8 +105,13 @@ namespace Etherna.CliHelper.Commands.Models
             public string[]? CommandArgs { get; set; }
             public int? Copies { get; set; }
             public TimeSpan? Delay { get; set; }
+            public bool? IsSubCommandSelected { get; set; }
             public string? OutputDir { get; set; }
             public bool Pin { get; set; }
+            public bool RemoteAdded { get; set; }
+            public Exception? RemoteArgumentsException { get; set; }
+            public string? RemoteField { get; set; }
+            public string? RemoteName { get; set; }
             public int? Replicas { get; set; }
             public Guid? ResourceId { get; set; }
             public IReadOnlyList<string>? Sources { get; set; }
@@ -212,6 +230,29 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandOption Pin { get; } = new("-p", "--pin", "Pin the copies");
         }
 
+        [CommandDescription("Show a remote")]
+        private sealed class RemoteCommand(ExecutionRecorder recorder) : CommandWithArgumentsBase<RemoteCommandArguments>
+        {
+            protected override async Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
+            {
+                recorder.IsSubCommandSelected = IsSubCommandSelected;
+                if (IsSubCommandSelected)
+                {
+                    await ExecuteSubCommandAsync(commandArgs, cancellationToken);
+                    return;
+                }
+
+                recorder.RemoteField = Arguments.Field.Value;
+                recorder.RemoteName = Arguments.Name.Value;
+            }
+        }
+
+        private sealed class RemoteCommandArguments : CommandArgumentsBase
+        {
+            public CommandArgument<string> Name { get; } = new("NAME", "Remote to show");
+            public CommandArgument<string> Field { get; } = new("FIELD", "Field to show", isOptional: true);
+        }
+
         [CommandDescription("Write a report")]
         private sealed class ReportCommand : CommandBase<ReportCommandArguments, ReportCommandOptions>;
 
@@ -321,6 +362,22 @@ namespace Etherna.CliHelper.Commands.Models
             "Run 'root put -h' or 'root put --help' to print help.",
             "");
 
+        private static readonly string RemoteHelp = JoinLines(
+            "root remote",
+            "Show a remote",
+            "",
+            "Usage:  root remote (COMMAND | NAME [FIELD])",
+            "",
+            "Commands:",
+            "  add    Add a remote",
+            "",
+            "Arguments:",
+            "  NAME string     Remote to show",
+            "  FIELD string    Field to show",
+            "",
+            "Run 'root remote -h' or 'root remote --help' to print help.",
+            "");
+
         private static readonly string ReportHelp = JoinLines(
             "root report",
             "Write a report",
@@ -363,7 +420,8 @@ namespace Etherna.CliHelper.Commands.Models
         {
             { ["get"], GetHelp },          //nothing follows the leaf
             { ["put", "--help"], PutHelp },
-            { ["scale", "-h"], ScaleHelp }
+            { ["scale", "-h"], ScaleHelp },
+            { ["remote", "-h"], RemoteHelp } //the arguments as an alternative to the sub commands
         };
 
         public static TheoryData<string[], string> RequirementErrorArgs => new()
@@ -456,6 +514,37 @@ namespace Etherna.CliHelper.Commands.Models
             // Assert.
             Assert.Null(result.Exception);
             Assert.Equal(expectedColor, result.Recorder.Color);
+        }
+
+        // Only the last command of the path takes arguments: a command dispatching to its sub command has none.
+        [Fact]
+        public async Task RunAsyncDispatchesACommandWithArgumentsToTheSubCommandTheArgsSelect()
+        {
+            // Action.
+            var result = await RunAsync("remote", "add");
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.True(result.Recorder.IsSubCommandSelected);
+            Assert.True(result.Recorder.RemoteAdded);
+            Assert.IsType<InvalidOperationException>(result.Recorder.RemoteArgumentsException);
+            Assert.Equal(
+                "The arguments of command 'remote' are set when it is executed, unless the args select one of its sub commands",
+                result.Recorder.RemoteArgumentsException.Message);
+        }
+
+        [Fact]
+        public async Task RunAsyncGivesACommandWithSubCommandsTheArgsSelectingNoneAsItsArguments()
+        {
+            // Action.
+            var result = await RunAsync("remote", "origin", "url");
+
+            // Assert.
+            Assert.Null(result.Exception);
+            Assert.False(result.Recorder.IsSubCommandSelected);
+            Assert.False(result.Recorder.RemoteAdded);
+            Assert.Equal("origin", result.Recorder.RemoteName);
+            Assert.Equal("url", result.Recorder.RemoteField);
         }
 
         [Theory]
@@ -625,7 +714,9 @@ namespace Etherna.CliHelper.Commands.Models
                     .AddCommand<LateCommand>()
                     .AddCommand<GreedyCommand>()
                     .AddCommand<ForeignCommand>()
-                    .AddCommand<ReportCommand>());
+                    .AddCommand<ReportCommand>()
+                    .AddCommand<RemoteCommand>(remote => remote
+                        .AddCommand<AddCommand>()));
 
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();

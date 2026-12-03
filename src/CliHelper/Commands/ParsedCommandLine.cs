@@ -65,17 +65,18 @@ namespace Etherna.CliHelper.Commands
 
         // Methods.
         /// <summary>
-        /// Get the arguments of the command of the path declaring them, as the args set them.
+        /// Get the arguments of the last command of the path, as the args set them: the commands before it take
+        /// none.
         /// </summary>
         /// <typeparam name="TArguments">The type of the arguments</typeparam>
         /// <returns>The arguments</returns>
-        /// <exception cref="InvalidOperationException">No command of the path declares these
-        /// arguments</exception>
+        /// <exception cref="InvalidOperationException">These are not the arguments of the last command of the
+        /// path, or the args ask for its help</exception>
         public TArguments GetArguments<TArguments>()
             where TArguments : CommandArgumentsBase =>
-            Commands.Select(c => c.Arguments).OfType<TArguments>().FirstOrDefault() ??
+            Commands[^1].Arguments as TArguments ??
             throw new InvalidOperationException(
-                $"No command of '{Commands[^1].CommandMap.PathNames}' declares the arguments {typeof(TArguments).Name}");
+                $"The args of '{Commands[^1].CommandMap.PathNames}' set no arguments {typeof(TArguments).Name}: they set the ones of the last command of the path, unless they ask for its help");
 
         /// <summary>
         /// Get the options of the command of the path declaring them, as the args set them.

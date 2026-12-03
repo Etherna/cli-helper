@@ -17,7 +17,8 @@ using Etherna.CliHelper.Commands.Models;
 namespace Etherna.CliHelper.Commands
 {
     /// <summary>
-    /// A command of the path of a parsed command line, with the arguments and the options the args set for it.
+    /// A command of the path of a parsed command line, with the options the args set for it, and its arguments
+    /// when it is the last command of the path and the args don't ask for its help.
     /// </summary>
     internal sealed class ParsedCommand(
         CommandMap commandMap,

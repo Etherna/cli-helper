@@ -78,22 +78,25 @@ namespace Etherna.CliHelper.Commands
         /// </summary>
         internal string[] Aliases { get; }
         /// <summary>
-        /// The args of the command in its usage help, after the options: "COMMAND" when it has sub commands,
-        /// otherwise the usage of its arguments, or empty when it declares none.
+        /// The args of the command in its usage help, after the options: "COMMAND" when it has sub commands, the
+        /// usage of its arguments when it declares some, the two as alternatives when it has both, like
+        /// "(COMMAND | NAME)", or empty when it has neither.
         /// </summary>
         internal string ArgsHelpString
         {
             get
             {
-                if (_subCommandMaps.Count != 0)
-                    return "COMMAND";
-
                 var arguments = createArguments();
-                if (arguments is null)
-                    return "";
+                var argumentsHelpString = "";
+                if (arguments is not null)
+                {
+                    arguments.GetVerifiedDefinitions(PathNames);
+                    argumentsHelpString = arguments.UsageHelpString;
+                }
 
-                arguments.GetVerifiedDefinitions(PathNames);
-                return arguments.UsageHelpString;
+                if (_subCommandMaps.Count == 0)
+                    return argumentsHelpString;
+                return argumentsHelpString.Length == 0 ? "COMMAND" : $"(COMMAND | {argumentsHelpString})";
             }
         }
         /// <summary>

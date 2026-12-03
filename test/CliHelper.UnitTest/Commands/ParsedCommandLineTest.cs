@@ -58,14 +58,16 @@ namespace Etherna.CliHelper.Commands
 
         // Tests.
         [Fact]
-        public void GetArgumentsRejectsArgumentsNoCommandOfThePathDeclares()
+        public void GetArgumentsRejectsArgumentsTheArgsDontSet()
         {
             // Setup.
             var commandLine = Parse("copy", "a.txt");
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(commandLine.GetArguments<MoveCommandArguments>);
-            Assert.Equal("No command of 'tool copy' declares the arguments MoveCommandArguments", exception.Message);
+            Assert.Equal(
+                "The args of 'tool copy' set no arguments MoveCommandArguments: they set the ones of the last command of the path, unless they ask for its help",
+                exception.Message);
         }
 
         [Fact]

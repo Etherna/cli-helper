@@ -50,13 +50,15 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public IEnumerable<string> Aliases => GetCommandAliasesFromType(GetType());
         /// <summary>
-        /// The arguments of the command, set from the args when it is executed. Null before that, and for a
-        /// command declaring none.
+        /// The arguments of the command, set from the args when it is executed. Null before that, for a command
+        /// declaring none, and when the args select one of its sub commands (<see cref="IsSubCommandSelected"/>):
+        /// only the last command of the path takes arguments.
         /// </summary>
         public CommandArgumentsBase? Arguments { get; private set; }
         /// <summary>
-        /// The args of the command in its usage help, after the options. "COMMAND" when it has sub commands,
-        /// otherwise its arguments, like <c>SOURCE [OUTPUT_DIR]</c>, or empty when it declares none.
+        /// The args of the command in its usage help, after the options. "COMMAND" when it has sub commands, its
+        /// arguments when it declares some, like <c>SOURCE [OUTPUT_DIR]</c>, the two as alternatives when it has
+        /// both, like <c>(COMMAND | NAME)</c>, or empty when it has neither.
         /// </summary>
         public string CommandArgsHelpString => CommandMap.ArgsHelpString;
         /// <summary>
@@ -135,6 +137,15 @@ namespace Etherna.CliHelper.Commands.Models
         /// The io service the command reads and writes through.
         /// </summary>
         protected IIoService IoService => CommandManager.IoService;
+        /// <summary>
+        /// Whether the args select a sub command of this command, which <see cref="ExecuteSubCommandAsync"/>
+        /// executes. A command with sub commands and arguments of its own reads it in <see cref="ExecuteAsync"/>:
+        /// when the args select none of its sub commands, they are its arguments. False before the command is
+        /// executed.
+        /// </summary>
+        [MemberNotNullWhen(true, nameof(commandLine))]
+        protected bool IsSubCommandSelected =>
+            commandLine is not null && commandLinePathIndex + 1 < commandLine.Commands.Count;
 
         // Internal properties.
         /// <summary>
@@ -186,7 +197,8 @@ namespace Etherna.CliHelper.Commands.Models
         // Protected methods.
         /// <summary>
         /// Execute the command, after the args have been parsed. By default it executes the sub command the args
-        /// select: an override calls <see cref="ExecuteSubCommandAsync"/> to continue the path.
+        /// select: an override calls <see cref="ExecuteSubCommandAsync"/> to continue the path, after reading
+        /// <see cref="IsSubCommandSelected"/> when the command also declares arguments.
         /// </summary>
         /// <param name="commandArgs">The args following the commands path, and its options</param>
         /// <param name="cancellationToken">The token cancelling the run: the command hands it to what it awaits,
@@ -205,18 +217,18 @@ namespace Etherna.CliHelper.Commands.Models
         /// <param name="commandArgs">The args following the commands path, and its options</param>
         /// <param name="cancellationToken">The token cancelling the run, handed to the sub command</param>
         /// <returns>The task of the execution</returns>
-        /// <exception cref="ArgumentException">The args select no sub command: the command args are empty, or
-        /// begin with an unknown command</exception>
+        /// <exception cref="ArgumentException">The args select no sub command (<see cref="IsSubCommandSelected"/>):
+        /// the command args are empty, or they are the arguments of this command</exception>
         protected async Task ExecuteSubCommandAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
 
-            var subCommandPathIndex = commandLinePathIndex + 1;
-            if (commandLine is null || subCommandPathIndex == commandLine.Commands.Count)
+            if (!IsSubCommandSelected)
                 throw new ArgumentException(commandArgs.Length == 0 ?
                     $"{CommandPathNames}: COMMAND is required." :
                     $"{CommandPathNames}: '{commandArgs[0]}' is not a valid command.");
 
+            var subCommandPathIndex = commandLinePathIndex + 1;
             var subCommand = CommandManager.CreateCommand(
                 commandLine.Commands[subCommandPathIndex].CommandMap.CommandType);
             subCommand.SetExecution(commandLine, subCommandPathIndex, this);
@@ -276,11 +288,13 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Get the arguments set by the execution, as the type the command declares.
         /// </summary>
-        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        /// <exception cref="InvalidOperationException">The command is not being executed, or the args select one
+        /// of its sub commands</exception>
         internal TArguments GetExecutionArguments<TArguments>()
             where TArguments : CommandArgumentsBase =>
             Arguments as TArguments ??
-            throw new InvalidOperationException($"The arguments of command '{Name}' are set when it is executed");
+            throw new InvalidOperationException(
+                $"The arguments of command '{Name}' are set when it is executed, unless the args select one of its sub commands");
 
         /// <summary>
         /// Get the options set by the execution, as the type the command declares.
@@ -321,9 +335,11 @@ namespace Etherna.CliHelper.Commands.Models
     {
         // Properties.
         /// <summary>
-        /// The arguments of the command, set from the args when it is executed.
+        /// The arguments of the command, set from the args when it is executed, unless they select one of its sub
+        /// commands.
         /// </summary>
-        /// <exception cref="InvalidOperationException">The command is not being executed</exception>
+        /// <exception cref="InvalidOperationException">The command is not being executed, or the args select one
+        /// of its sub commands</exception>
         public new TArguments Arguments => GetExecutionArguments<TArguments>();
         /// <summary>
         /// The options of the command, set from the args when it is executed.
