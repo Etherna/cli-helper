@@ -17,6 +17,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Xunit;
 
 namespace Etherna.CliHelper.Services
@@ -127,6 +128,70 @@ namespace Etherna.CliHelper.Services
 
             // Assert.
             Assert.Equal(expectedIndex, index);
+        }
+
+        [Fact]
+        public void ReadKeyPollsTheConsoleWhileTheTokenCanBeCanceled()
+        {
+            // Setup.
+            using var cancellation = new CancellationTokenSource();
+            var polls = 0;
+            var key = new ConsoleKeyInfo('y', ConsoleKey.Y, false, false, false);
+
+            // Action.
+            var readKey = ConsoleIoService.ReadKey(false, () => ++polls == 3, () => key, cancellation.Token);
+
+            // Assert.
+            Assert.Equal(key, readKey);
+            Assert.Equal(3, polls);
+        }
+
+        // With no token to stop the wait, the read waits for the key itself; a redirected input has no keys to
+        // wait for, and the read throws at once.
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, true)]
+        public void ReadKeyReadsWithoutPollingWithNoTokenOrOnARedirectedInput(bool isInputRedirected, bool canBeCanceled)
+        {
+            // Setup.
+            using var cancellation = new CancellationTokenSource();
+            var key = new ConsoleKeyInfo('y', ConsoleKey.Y, false, false, false);
+
+            // Action.
+            var readKey = ConsoleIoService.ReadKey(
+                isInputRedirected,
+                () => throw new InvalidOperationException("polled"),
+                () => key,
+                canBeCanceled ? cancellation.Token : CancellationToken.None);
+
+            // Assert.
+            Assert.Equal(key, readKey);
+        }
+
+        [Theory]
+        [InlineData(false)] //canceled while waiting
+        [InlineData(true)]  //already canceled, with a key waiting
+        public void ReadKeyThrowsWhenTheTokenIsCanceled(bool isKeyAvailable)
+        {
+            // Setup.
+            using var cancellation = new CancellationTokenSource();
+            if (isKeyAvailable)
+                cancellation.Cancel();
+            else
+                cancellation.CancelAfter(TimeSpan.FromMilliseconds(100));
+            var isKeyRead = false;
+
+            // Action and assert.
+            Assert.Throws<OperationCanceledException>(() => ConsoleIoService.ReadKey(
+                false,
+                () => isKeyAvailable,
+                () =>
+                {
+                    isKeyRead = true;
+                    return default;
+                },
+                cancellation.Token));
+            Assert.False(isKeyRead);
         }
 
         [Theory]

@@ -62,7 +62,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   args are parsed with no command created: an application reads the options and the arguments to configure
   the services its commands depend on, and then executes the commands.
 - **Cancellable runs** — the application passes a cancellation token to the run, like one cancelled by
-  Ctrl+C, and every command of the path receives it, to hand to what it awaits.
+  Ctrl+C, and every command of the path receives it, to hand to what it awaits, a key asked to the user
+  included.
 - **Paths read outside of a shell** — `PathResolver.Resolve` resolves a path to a full one, expanding a
   leading `~` to the home directory: for the paths no shell has expanded, like the ones read from a
   configuration file, an environment variable or a prompt. The args are left as the shell gives them.
@@ -401,7 +402,10 @@ more commands at the same level. Then the root command is resolved from the cont
 args: `RunAsync` parses them, and prints the help they ask for or executes the path of commands. It also
 takes the cancellation token of the run: the application owns its source, and decides what cancels it,
 here the first Ctrl+C, while a second one ends the process. A command stopped by it ends the run with an
-`OperationCanceledException`.
+`OperationCanceledException`. A command asking the user for a key hands the token to
+`IoService.ReadKey(cancellationToken)`, so the first Ctrl+C stops the question too, instead of leaving it
+waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the console. A
+line asked with `IoService.ReadLine()` is read until Enter: `Console.ReadLine` can't be stopped.
 
 ```csharp
 using Etherna.CliHelper;
