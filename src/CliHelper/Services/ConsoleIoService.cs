@@ -31,6 +31,10 @@ namespace Etherna.CliHelper.Services
     /// <c>TERM</c> is <c>dumb</c>.
     /// A key is read waiting for the token it is given, which <see cref="Console.ReadKey()"/> takes none of: the
     /// key is awaited polling the console.
+    /// The successes are in dark green, as the errors are in dark red, and an exception is written on the
+    /// standard error, uncolored. A progress rewrites its line in place on a terminal, cut to its width, and the
+    /// next write of any kind closes the line, leaving the last progress on it; on a redirected output each
+    /// progress is a line, so a log keeps them all.
     /// </summary>
     public class ConsoleIoService : IIoService
     {
@@ -38,6 +42,7 @@ namespace Etherna.CliHelper.Services
         // .NET sets the console colors writing on the standard output, and only while it isn't redirected: with
         // the output redirected, the errors still reach the terminal through the standard error, uncolored.
         private const ConsoleColor ErrorForegroundColor = ConsoleColor.DarkRed;
+        private const ConsoleColor SuccessForegroundColor = ConsoleColor.DarkGreen;
 
         // Fields.
         private static readonly Lazy<ConsoleColorDepth> colorDepth = new(() => GetColorDepth(
@@ -68,7 +73,33 @@ namespace Etherna.CliHelper.Services
             Color.FromArgb(0xF2, 0xF2, 0xF2)  //White
         ];
 
+        private readonly Func<int> getWindowWidth;
+        private readonly bool isOutputRedirected;
         private static readonly TimeSpan keyPollInterval = TimeSpan.FromMilliseconds(50);
+        private int? progressLength; //the length of the progress line open on the terminal, null with none open
+
+        // A progress can be written by a task in the background while the run writes its lines: the writes are
+        // serialized, so that one never splits a colored write or the closing of the progress line.
+        private readonly object writeLock = new();
+
+        // Constructors.
+        /// <summary>
+        /// Create the io service on the system console.
+        /// </summary>
+        public ConsoleIoService()
+            : this(Console.IsOutputRedirected, () => Console.WindowWidth)
+        { }
+
+        /// <summary>
+        /// Create the io service on the system console, with the terminal it writes the progress on.
+        /// </summary>
+        /// <param name="isOutputRedirected">Whether the standard output is redirected</param>
+        /// <param name="getWindowWidth">Reads the width of the terminal, in columns</param>
+        internal ConsoleIoService(bool isOutputRedirected, Func<int> getWindowWidth)
+        {
+            this.getWindowWidth = getWindowWidth;
+            this.isOutputRedirected = isOutputRedirected;
+        }
 
         // Methods.
         /// <summary>
@@ -88,7 +119,14 @@ namespace Etherna.CliHelper.Services
         public string? ReadLine() => Console.ReadLine();
 
         /// <inheritdoc />
-        public void Write(string? value) => Console.Write(value);
+        public void Write(string? value)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.Write(value);
+            }
+        }
 
         /// <summary>
         /// Write a value to the standard output in a color, as the terminal can show it: see
@@ -98,47 +136,141 @@ namespace Etherna.CliHelper.Services
         /// <param name="foregroundColor">The color of the value. Its alpha is ignored</param>
         public void Write(string? value, Color foregroundColor)
         {
-            switch (colorDepth.Value)
+            lock (writeLock)
             {
-                case ConsoleColorDepth.TrueColor:
-                    Console.Write(string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"\u001b[38;2;{foregroundColor.R};{foregroundColor.G};{foregroundColor.B}m{value}\u001b[39m"));
-                    break;
-                case ConsoleColorDepth.Palette256:
-                    Console.Write(string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"\u001b[38;5;{GetPalette256Index(foregroundColor)}m{value}\u001b[39m"));
-                    break;
-                case ConsoleColorDepth.Palette16:
-                    Console.ForegroundColor = GetNearestConsoleColor(foregroundColor);
-                    Console.Write(value);
-                    Console.ResetColor();
-                    break;
-                default:
-                    Console.Write(value);
-                    break;
+                CloseProgress();
+                switch (colorDepth.Value)
+                {
+                    case ConsoleColorDepth.TrueColor:
+                        Console.Write(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"\u001b[38;2;{foregroundColor.R};{foregroundColor.G};{foregroundColor.B}m{value}\u001b[39m"));
+                        break;
+                    case ConsoleColorDepth.Palette256:
+                        Console.Write(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"\u001b[38;5;{GetPalette256Index(foregroundColor)}m{value}\u001b[39m"));
+                        break;
+                    case ConsoleColorDepth.Palette16:
+                        Console.ForegroundColor = GetNearestConsoleColor(foregroundColor);
+                        Console.Write(value);
+                        Console.ResetColor();
+                        break;
+                    default:
+                        Console.Write(value);
+                        break;
+                }
             }
         }
 
         /// <inheritdoc />
         public void WriteError(string value)
         {
-            Console.ForegroundColor = ErrorForegroundColor;
-            Console.Error.Write(value);
-            Console.ResetColor();
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.ForegroundColor = ErrorForegroundColor;
+                Console.Error.Write(value);
+                Console.ResetColor();
+            }
         }
 
         /// <inheritdoc />
         public void WriteErrorLine(string value)
         {
-            Console.ForegroundColor = ErrorForegroundColor;
-            Console.Error.WriteLine(value);
-            Console.ResetColor();
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.ForegroundColor = ErrorForegroundColor;
+                Console.Error.WriteLine(value);
+                Console.ResetColor();
+            }
+        }
+
+        /// <summary>
+        /// Write an exception explaining the error just written, as its type and its message
+        /// (<c>InvalidOperationException: message</c>), on the standard error, uncolored.
+        /// </summary>
+        /// <param name="exception">The exception to write</param>
+        public void WriteException(Exception exception)
+        {
+            ArgumentNullException.ThrowIfNull(exception);
+
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.Error.WriteLine($"{exception.GetType().Name}: {exception.Message}");
+            }
         }
 
         /// <inheritdoc />
-        public void WriteLine(string? value = null) => Console.WriteLine(value);
+        public void WriteLine(string? value = null)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.WriteLine(value);
+            }
+        }
+
+        /// <summary>
+        /// Write the progress of a long task. On a terminal it replaces the progress written before on the same
+        /// line, which it takes from its start: it is cut to the width of the terminal, since a line wrapping on
+        /// more rows can't be rewritten, and spaces cover what the previous progress leaves. The next write of
+        /// any kind ends the line, leaving the last progress on it. On a redirected output each progress is
+        /// written as a line.
+        /// </summary>
+        /// <param name="value">The progress to write, on a single line</param>
+        public void WriteProgress(string value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+
+            lock (writeLock)
+            {
+                if (isOutputRedirected)
+                {
+                    Console.WriteLine(value);
+                    return;
+                }
+
+                //the last column is left free: a terminal can wrap a line filling it
+                var windowWidth = getWindowWidth();
+                var shownValue = windowWidth > 1 && value.Length >= windowWidth ? value[..(windowWidth - 1)] : value;
+                Console.Write("\r" + shownValue + new string(' ', Math.Max(0, (progressLength ?? 0) - shownValue.Length)));
+                progressLength = shownValue.Length;
+            }
+        }
+
+        /// <summary>
+        /// Write a success to the standard output, in dark green while the output isn't redirected.
+        /// </summary>
+        /// <param name="value">The success to write</param>
+        public void WriteSuccess(string value)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.ForegroundColor = SuccessForegroundColor;
+                Console.Write(value);
+                Console.ResetColor();
+            }
+        }
+
+        /// <summary>
+        /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
+        /// line terminator.
+        /// </summary>
+        /// <param name="value">The success to write</param>
+        public void WriteSuccessLine(string value)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+                Console.ForegroundColor = SuccessForegroundColor;
+                Console.WriteLine(value);
+                Console.ResetColor();
+            }
+        }
 
         // Helpers.
         /// <summary>
@@ -230,6 +362,19 @@ namespace Etherna.CliHelper.Services
             }
 
             return readKey();
+        }
+
+        /// <summary>
+        /// End the progress line open on the terminal, leaving the last progress on it, so that the next write
+        /// starts on a new line. Called holding the write lock.
+        /// </summary>
+        private void CloseProgress()
+        {
+            if (progressLength is null)
+                return;
+
+            Console.WriteLine();
+            progressLength = null;
         }
 
         private static int GetSquaredDistance(Color color, Color otherColor) =>

@@ -26,6 +26,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Paths read outside of a shell](#paths-read-outside-of-a-shell)
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
   - [Colors of the help](#colors-of-the-help)
+  - [Write the log of a long run](#write-the-log-of-a-long-run)
   - [Configure the services from the args](#configure-the-services-from-the-args)
 - [Supported frameworks](#supported-frameworks)
 - [Building and testing](#building-and-testing)
@@ -76,6 +77,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
   the console by `ConsoleIoService`, so a test can capture what they print. The errors go to the standard
   error, so a redirected or piped output carries only the data.
+- **The log of a long run** — lines with a time stamp, successes in green as the errors are in red, the
+  exception explaining an error, and a progress rewritten on its line on a terminal and kept whole in a log.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
   by publishing a native probe application and running it.
 
@@ -533,6 +536,73 @@ nearest `ConsoleColor` elsewhere, tinted by the theme of the terminal. It writes
 none, on a redirected output, so `tool --help > help.txt` holds plain text, and when `NO_COLOR` is set, nor
 when `TERM` is `dumb`. A command writes in color through the same io service, with
 `IoService.Write(value, color)`: an `IIoService` that doesn't implement it writes the value uncolored.
+
+### Write the log of a long run
+
+A long run writes its log through the same io service. A line takes the time stamp when the write asks for
+it, the UTC time as `[yyyy-MM-dd HH:mm:ss.fff]`, so the help, the messages of the commands and a line ending
+one started with `Write` stay as they are. `WriteSuccess` and `WriteSuccessLine` write a success, in dark
+green on a terminal as the errors are in dark red, and `WriteException` writes the type and the message of
+the exception explaining the error just written, on the standard error, uncolored. `WriteProgress` writes
+the progress of a long task: on a terminal it rewrites its line in place, cut to the width of the terminal,
+and the next write of any kind ends the line, leaving the last progress on it; on a redirected output each
+progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%. The
+interface implements them for an `IIoService` that writes on no terminal: the successes and the progresses
+are written as lines, the exception as an error line.
+
+```csharp
+using Etherna.CliHelper.Services;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+// A service of a long run: the container builds it with the io service of the commands.
+public sealed class ChunkUploader(IIoService ioService)
+{
+    public async Task UploadAsync(int chunks, CancellationToken cancellationToken)
+    {
+        ioService.Write("Waiting for the postage batch...", true);
+        await Task.Delay(500, cancellationToken);
+        ioService.WriteLine(" done");
+
+        try
+        {
+            ioService.WriteProgress($"Uploading chunks: 0 of {chunks}", true);
+            for (var uploaded = 250; uploaded <= chunks; uploaded += 250)
+            {
+                await Task.Delay(500, cancellationToken);
+                ioService.WriteProgress($"Uploading chunks: {uploaded} of {chunks}", true);
+            }
+            ioService.WriteSuccessLine($"Uploaded {chunks} chunks", true);
+        }
+        catch (HttpRequestException e)
+        {
+            ioService.WriteErrorLine("Error uploading chunks", true);
+            ioService.WriteException(e);
+        }
+    }
+}
+```
+
+On a terminal the progress ends on its last state:
+
+```
+[2026-12-03 15:05:54.017] Waiting for the postage batch... done
+[2026-12-03 15:05:56.580] Uploading chunks: 1000 of 1000
+[2026-12-03 15:05:56.580] Uploaded 1000 chunks
+```
+
+Redirected to a file, the log keeps every progress:
+
+```
+[2026-12-03 15:05:56.708] Waiting for the postage batch... done
+[2026-12-03 15:05:57.237] Uploading chunks: 0 of 1000
+[2026-12-03 15:05:57.747] Uploading chunks: 250 of 1000
+[2026-12-03 15:05:58.252] Uploading chunks: 500 of 1000
+[2026-12-03 15:05:58.753] Uploading chunks: 750 of 1000
+[2026-12-03 15:05:59.261] Uploading chunks: 1000 of 1000
+[2026-12-03 15:05:59.261] Uploaded 1000 chunks
+```
 
 ### Configure the services from the args
 
