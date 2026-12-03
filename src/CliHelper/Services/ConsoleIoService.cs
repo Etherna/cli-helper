@@ -16,6 +16,7 @@ using System;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 namespace Etherna.CliHelper.Services
 {
@@ -28,6 +29,8 @@ namespace Etherna.CliHelper.Services
     /// nearest of the 256 colors where <c>TERM</c> names them, and in the nearest <see cref="ConsoleColor"/>
     /// elsewhere. It is written in no color on a redirected output, and when <c>NO_COLOR</c> is set or
     /// <c>TERM</c> is <c>dumb</c>.
+    /// A key is read waiting for the token it is given, which <see cref="Console.ReadKey()"/> takes none of: the
+    /// key is awaited polling the console.
     /// </summary>
     public class ConsoleIoService : IIoService
     {
@@ -65,9 +68,21 @@ namespace Etherna.CliHelper.Services
             Color.FromArgb(0xF2, 0xF2, 0xF2)  //White
         ];
 
+        private static readonly TimeSpan keyPollInterval = TimeSpan.FromMilliseconds(50);
+
         // Methods.
-        /// <inheritdoc />
-        public ConsoleKeyInfo ReadKey() => Console.ReadKey();
+        /// <summary>
+        /// Read the next key pressed by the user, echoed on the console. While the token can be canceled, the
+        /// console is polled for the key, since <see cref="Console.ReadKey()"/> takes no token.
+        /// </summary>
+        /// <param name="cancellationToken">Stops the wait for the key, like the token of the run a command
+        /// asks it in</param>
+        /// <returns>The pressed key</returns>
+        /// <exception cref="InvalidOperationException">The input is redirected, so it has no keys</exception>
+        /// <exception cref="OperationCanceledException">The token is canceled before a key is
+        /// pressed</exception>
+        public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) =>
+            ReadKey(Console.IsInputRedirected, () => Console.KeyAvailable, () => Console.ReadKey(), cancellationToken);
 
         /// <inheritdoc />
         public string? ReadLine() => Console.ReadLine();
@@ -187,6 +202,34 @@ namespace Etherna.CliHelper.Services
             return GetSquaredDistance(cubeColor, color) <= GetSquaredDistance(grayColor, color)
                 ? 16 + levels[0] * 36 + levels[1] * 6 + levels[2]
                 : 232 + grayLevel;
+        }
+
+        /// <summary>
+        /// Read a key, waiting for it while the token can be canceled: the console is polled for the key, and read
+        /// once the key is there. A redirected input has no keys to wait for: the read throws at once.
+        /// </summary>
+        /// <param name="isInputRedirected">Whether the standard input is redirected</param>
+        /// <param name="isKeyAvailable">Reads whether a key is waiting to be read</param>
+        /// <param name="readKey">Reads the key, waiting for it</param>
+        /// <param name="cancellationToken">Stops the wait for the key</param>
+        internal static ConsoleKeyInfo ReadKey(
+            bool isInputRedirected,
+            Func<bool> isKeyAvailable,
+            Func<ConsoleKeyInfo> readKey,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (cancellationToken.CanBeCanceled && !isInputRedirected)
+            {
+                while (!isKeyAvailable())
+                {
+                    cancellationToken.WaitHandle.WaitOne(keyPollInterval);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+
+            return readKey();
         }
 
         private static int GetSquaredDistance(Color color, Color otherColor) =>

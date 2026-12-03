@@ -14,6 +14,7 @@
 
 using System;
 using System.Drawing;
+using System.Threading;
 
 namespace Etherna.CliHelper.Services
 {
@@ -27,8 +28,12 @@ namespace Etherna.CliHelper.Services
         /// <summary>
         /// Read the next key pressed by the user.
         /// </summary>
+        /// <param name="cancellationToken">Stops the wait for the key, like the token of the run a command
+        /// asks it in</param>
         /// <returns>The pressed key</returns>
-        ConsoleKeyInfo ReadKey();
+        /// <exception cref="OperationCanceledException">The token is canceled before a key is
+        /// pressed</exception>
+        ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Read the next line of input.

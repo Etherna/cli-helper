@@ -15,6 +15,7 @@
 using Etherna.CliHelper.Services;
 using System;
 using System.Text;
+using System.Threading;
 
 namespace Etherna.CliHelper.AotCompatibility
 {
@@ -30,7 +31,7 @@ namespace Etherna.CliHelper.AotCompatibility
         public string Output => output.ToString();
 
         // Methods.
-        public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
+        public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public string? ReadLine() => null;
         public void Write(string? value) => output.Append(value);
         public void WriteError(string value) => throw new NotSupportedException();

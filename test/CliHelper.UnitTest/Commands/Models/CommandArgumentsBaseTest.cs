@@ -63,7 +63,7 @@ namespace Etherna.CliHelper.Commands.Models
             public string Error => error.ToString();
             public string Output => output.ToString();
 
-            public ConsoleKeyInfo ReadKey() => throw new NotSupportedException();
+            public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public string? ReadLine() => null;
             public void Write(string? value) => output.Append(value);
             public void Write(string? value, System.Drawing.Color foregroundColor)
