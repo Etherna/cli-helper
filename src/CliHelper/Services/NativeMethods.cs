@@ -26,17 +26,20 @@ namespace Etherna.CliHelper.Services
     {
         // Consts.
         private const uint EnableVirtualTerminalProcessing = 0x0004;
+        private const int StdErrorHandle = -12;
         private const int StdOutputHandle = -11;
 
         // Methods.
         /// <summary>
-        /// Whether the console of the standard output interprets the virtual terminal sequences, like the ones
-        /// setting a color. The mode is read, never changed: the console is shared with the shell that started
-        /// the process.
+        /// Whether the console of the standard output, or of the standard error, interprets the virtual terminal
+        /// sequences, like the ones setting a color. The mode is read, never changed: the console is shared with
+        /// the shell that started the process.
         /// </summary>
-        /// <returns>False also when the standard output is not a console</returns>
-        public static bool IsVirtualTerminalEnabled() =>
-            GetConsoleMode(GetStdHandle(StdOutputHandle), out var mode) != 0 &&
+        /// <param name="isStandardError">Whether the console is the one of the standard error, or of the standard
+        /// output</param>
+        /// <returns>False also when the stream is not a console</returns>
+        public static bool IsVirtualTerminalEnabled(bool isStandardError) =>
+            GetConsoleMode(GetStdHandle(isStandardError ? StdErrorHandle : StdOutputHandle), out var mode) != 0 &&
             (mode & EnableVirtualTerminalProcessing) != 0;
 
         // Helpers.

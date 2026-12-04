@@ -23,6 +23,14 @@ namespace Etherna.CliHelper.Services
     {
         // Properties.
         /// <summary>
+        /// Whether the log is written on the standard error: the lines, the successes, the colored writes and the
+        /// progress go there with the errors, colored and rewritten in place as the standard error allows,
+        /// leaving the standard output to the data of the program, like the help. False by default: the log is
+        /// written on the standard output, with the data.
+        /// </summary>
+        public bool IsLogOnStandardError { get; init; }
+
+        /// <summary>
         /// Whether a write that doesn't say starts with the time stamp, as the lines of a log do. When true, the
         /// overloads without <c>addTimeStamp</c> stamp a value starting a line, and leave unstamped a value that
         /// continues the line an earlier write left open, and an empty one. False by default: only the writes
