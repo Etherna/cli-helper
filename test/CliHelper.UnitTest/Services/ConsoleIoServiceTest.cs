@@ -61,6 +61,32 @@ namespace Etherna.CliHelper.Services
             { io => io.WriteErrorLine("data"), "", "data" + Environment.NewLine }
         };
 
+        public static TheoryData<string, Action<ConsoleIoService>, string> LogOnStandardErrorColoredWrites => new()
+        {
+            { nameof(ConsoleColorDepth.None), io => io.WriteErrorLine("failure"), "failure" + Environment.NewLine },
+            { nameof(ConsoleColorDepth.Palette16), io => io.WriteErrorLine("failure"), "\u001b[31mfailure\u001b[39m" + Environment.NewLine },
+            { nameof(ConsoleColorDepth.TrueColor), io => io.WriteSuccess("done"), "\u001b[32mdone\u001b[39m" },                            //the 16 colors at any depth
+            { nameof(ConsoleColorDepth.Palette16), io => io.Write("data", Color.FromArgb(0x61, 0xD6, 0xD6)), "\u001b[96mdata\u001b[39m" }, //the nearest ConsoleColor, Cyan
+            { nameof(ConsoleColorDepth.TrueColor), io => io.Write("data", Color.FromArgb(0x01, 0x02, 0x03)), "\u001b[38;2;1;2;3mdata\u001b[39m" }
+        };
+
+        public static TheoryData<Action<ConsoleIoService>, string, string> LogOnStandardErrorWritesAndTheirStreams => new()
+        {
+            { io => io.Write("data"), "", "data" },
+            { io => io.Write("data", false), "", "data" },
+            { io => io.Write("data", Color.Red), "", "data" },
+            { io => io.WriteData("data"), "data", "" },
+            { io => io.WriteData("data", Color.Red), "data", "" },
+            { io => io.WriteLine("data"), "", "data" + Environment.NewLine },
+            { io => io.WriteLine("data", false), "", "data" + Environment.NewLine },
+            { io => io.WriteProgress("data"), "", "data" + Environment.NewLine },
+            { io => io.WriteProgress("data", false), "", "data" + Environment.NewLine },
+            { io => io.WriteSuccess("data"), "", "data" },
+            { io => io.WriteSuccess("data", false), "", "data" },
+            { io => io.WriteSuccessLine("data"), "", "data" + Environment.NewLine },
+            { io => io.WriteSuccessLine("data", false), "", "data" + Environment.NewLine }
+        };
+
         public static TheoryData<int, string[], string> ProgressesAndTheirLine => new()
         {
             { 80, ["10%", "100%"], "\r10%\r100%" },
@@ -119,21 +145,24 @@ namespace Etherna.CliHelper.Services
         }
 
         [Theory]
-        [InlineData(false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
-        [InlineData(false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
-        [InlineData(false, "COLORTERM=truecolor TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.TrueColor))]
-        [InlineData(false, "COLORTERM=24bit", false, false, nameof(ConsoleColorDepth.TrueColor))]
-        [InlineData(false, "COLORTERM=truecolor NO_COLOR=1", false, false, nameof(ConsoleColorDepth.None))]
-        [InlineData(false, "COLORTERM=truecolor NO_COLOR=", false, false, nameof(ConsoleColorDepth.None))] //whatever its value
-        [InlineData(false, "COLORTERM=truecolor TERM=dumb", false, false, nameof(ConsoleColorDepth.None))]
-        [InlineData(true, "COLORTERM=truecolor", false, false, nameof(ConsoleColorDepth.None))]
-        [InlineData(true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=True", false, false, nameof(ConsoleColorDepth.TrueColor))]
-        [InlineData(true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=yes", false, false, nameof(ConsoleColorDepth.None))]
-        [InlineData(false, "", true, true, nameof(ConsoleColorDepth.TrueColor))]                       //a Windows console interpreting the sequences
-        [InlineData(false, "COLORTERM=truecolor TERM=xterm-256color", true, false, nameof(ConsoleColorDepth.Palette16))] //on Windows the console decides
-        [InlineData(false, "NO_COLOR=1", true, true, nameof(ConsoleColorDepth.None))]
-        public void GetColorDepthFollowsTheOutputAndTheEnvironment(
-            bool isOutputRedirected,
+        [InlineData(false, false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
+        [InlineData(false, false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
+        [InlineData(false, false, "COLORTERM=truecolor TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(false, false, "COLORTERM=24bit", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(false, false, "COLORTERM=truecolor NO_COLOR=1", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, false, "COLORTERM=truecolor NO_COLOR=", false, false, nameof(ConsoleColorDepth.None))] //whatever its value
+        [InlineData(false, false, "COLORTERM=truecolor TERM=dumb", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, true, "COLORTERM=truecolor", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=True", false, false, nameof(ConsoleColorDepth.TrueColor))]
+        [InlineData(false, true, "COLORTERM=truecolor DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION=yes", false, false, nameof(ConsoleColorDepth.None))]
+        [InlineData(false, false, "", true, true, nameof(ConsoleColorDepth.TrueColor))]                       //a Windows console interpreting the sequences
+        [InlineData(false, false, "COLORTERM=truecolor TERM=xterm-256color", true, false, nameof(ConsoleColorDepth.Palette16))] //on Windows the console decides
+        [InlineData(false, false, "NO_COLOR=1", true, true, nameof(ConsoleColorDepth.None))]
+        [InlineData(true, false, "", true, false, nameof(ConsoleColorDepth.None))]                            //the runtime colors the standard output only
+        [InlineData(true, false, "", true, true, nameof(ConsoleColorDepth.TrueColor))]
+        public void GetColorDepthFollowsTheStreamAndTheEnvironment(
+            bool isStandardError,
+            bool isRedirected,
             string environment,
             bool isWindows,
             bool isVirtualTerminalEnabled,
@@ -147,7 +176,8 @@ namespace Etherna.CliHelper.Services
 
             // Action.
             var depth = ConsoleIoService.GetColorDepth(
-                isOutputRedirected,
+                isStandardError,
+                isRedirected,
                 variables.GetValueOrDefault,
                 isWindows,
                 () => isVirtualTerminalEnabled);
@@ -275,7 +305,7 @@ namespace Etherna.CliHelper.Services
         public void TimeStampedWritesStampAnOpenLineWhenAsked()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), true, () => 80);
+            var ioService = CreateIoService(new(), true, () => 80);
             ioService.Write("Waiting...");
 
             // Action.
@@ -294,7 +324,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), true, () => 80);
+            var ioService = CreateIoService(new(), true, () => 80);
             var before = DateTime.UtcNow;
 
             // Action.
@@ -324,7 +354,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
 
             // Action.
             write(ioService, false);
@@ -334,21 +364,18 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
-        // The color depth is the one of the output of the test process: whatever it is, the write ends the
-        // progress line before writing the value.
         [Fact]
         public void WriteInAColorClosesTheProgressLineOnATerminal()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), false, () => 80);
+            var ioService = CreateIoService(new(), false, () => 80);
             ioService.WriteProgress("50%");
 
             // Action.
             ioService.Write("data", Color.Red);
 
             // Assert.
-            Assert.StartsWith("\r50%" + Environment.NewLine, output.ToString(), StringComparison.Ordinal);
-            Assert.Contains("data", output.ToString(), StringComparison.Ordinal);
+            Assert.Equal("\r50%" + Environment.NewLine + "data", output.ToString());
         }
 
         [Theory]
@@ -359,7 +386,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), false, () => 80);
+            var ioService = CreateIoService(new(), false, () => 80);
             ioService.WriteProgress("50%");
 
             // Action.
@@ -373,12 +400,37 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
+        // With the standard output redirected, and the standard error on a terminal showing the colors of the depth.
+        [Theory]
+        [MemberData(nameof(LogOnStandardErrorColoredWrites))]
+        public void WriteMethodsColorTheStandardErrorWithSequencesWithTheLogThere(
+            string colorDepth,
+            Action<ConsoleIoService> write,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(
+                new() { IsLogOnStandardError = true },
+                true,
+                false,
+                ConsoleColorDepth.None,
+                Enum.Parse<ConsoleColorDepth>(colorDepth),
+                () => 80);
+
+            // Action.
+            write(ioService);
+
+            // Assert.
+            Assert.Equal("", output.ToString());
+            Assert.Equal(expectedError, error.ToString());
+        }
+
         // A log: a line continued by a later write, an error with the exception explaining it, an empty line.
         [Fact]
         public void WriteMethodsStampByDefaultOnlyTheLinesTheyStart()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
 
             // Action.
             ioService.Write("Waiting...");
@@ -406,7 +458,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
 
             // Action.
             write(ioService);
@@ -438,11 +490,36 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
+        // With the standard output on a terminal, and the standard error redirected, so that a progress is a line.
+        [Theory]
+        [MemberData(nameof(LogOnStandardErrorWritesAndTheirStreams))]
+        public void WriteMethodsWriteTheLogOnTheStandardErrorWhenAsked(
+            Action<ConsoleIoService> write,
+            string expectedOutput,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(
+                new() { IsLogOnStandardError = true },
+                false,
+                true,
+                ConsoleColorDepth.None,
+                ConsoleColorDepth.None,
+                () => throw new InvalidOperationException("width read"));
+
+            // Action.
+            write(ioService);
+
+            // Assert.
+            Assert.Equal(expectedOutput, output.ToString());
+            Assert.Equal(expectedError, error.ToString());
+        }
+
         [Fact]
         public void WriteProgressEndsTheLineLeftOpen()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), false, () => 80);
+            var ioService = CreateIoService(new(), false, () => 80);
             ioService.Write("Waiting...");
 
             // Action.
@@ -456,7 +533,7 @@ namespace Etherna.CliHelper.Services
         public void WriteProgressKeepsTheTimeStampOnItsLineOnATerminal()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), false, () => 80);
+            var ioService = CreateIoService(new(), false, () => 80);
 
             // Action.
             ioService.WriteProgress("data", true);
@@ -474,7 +551,7 @@ namespace Etherna.CliHelper.Services
         public void WriteProgressRewritesItsLineOnATerminal(int windowWidth, string[] progresses, string expectedOutput)
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), false, () => windowWidth);
+            var ioService = CreateIoService(new(), false, () => windowWidth);
 
             // Action.
             foreach (var progress in progresses)
@@ -484,11 +561,36 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedOutput, output.ToString());
         }
 
+        // With the standard output redirected, and the standard error on a terminal: the progress ends the line
+        // the log left open there, and the data end the progress line.
+        [Fact]
+        public void WriteProgressRewritesItsLineOnTheStandardErrorWithTheLogThere()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(
+                new() { IsLogOnStandardError = true },
+                true,
+                false,
+                ConsoleColorDepth.None,
+                ConsoleColorDepth.None,
+                () => 80);
+            ioService.Write("Waiting...");
+
+            // Action.
+            ioService.WriteProgress("10%");
+            ioService.WriteProgress("100%");
+            ioService.WriteData("data");
+
+            // Assert.
+            Assert.Equal("data", output.ToString());
+            Assert.Equal("Waiting..." + Environment.NewLine + "\r10%\r100%" + Environment.NewLine, error.ToString());
+        }
+
         [Fact]
         public void WriteProgressWritesALineOnARedirectedOutput()
         {
             // Setup.
-            var ioService = new ConsoleIoService(new(), true, () => throw new InvalidOperationException("width read"));
+            var ioService = CreateIoService(new(), true, () => throw new InvalidOperationException("width read"));
 
             // Action.
             ioService.WriteProgress("10%");
@@ -502,6 +604,11 @@ namespace Etherna.CliHelper.Services
         }
 
         // Helpers.
+        // An io service whose standard output and standard error are both on a terminal showing no color, or both
+        // redirected.
+        private static ConsoleIoService CreateIoService(IoServiceOptions options, bool isRedirected, Func<int> getWindowWidth) =>
+            new(options, isRedirected, isRedirected, ConsoleColorDepth.None, ConsoleColorDepth.None, getWindowWidth);
+
         [GeneratedRegex(@"^\[(?<timeStamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] ")]
         private static partial Regex TimeStampRegex();
 

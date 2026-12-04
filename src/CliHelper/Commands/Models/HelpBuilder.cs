@@ -92,8 +92,8 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Helpers.
         /// <summary>
-        /// Write the help on an io service, coloring the headers and the names, and never stamping it, whatever
-        /// the io service does by default: the colored write is never stamped, and the rest refuses it.
+        /// Write the help on an io service as data of the program, the output asked with <c>--help</c>, coloring
+        /// the headers and the names. The data are never stamped.
         /// </summary>
         internal void WriteTo(IIoService ioService, HelpColors colors)
         {
@@ -107,9 +107,9 @@ namespace Etherna.CliHelper.Commands.Models
                 };
 
                 if (color is null)
-                    ioService.Write(text, false);
+                    ioService.WriteData(text);
                 else
-                    ioService.Write(text, color.Value);
+                    ioService.WriteData(text, color.Value);
             }
         }
     }

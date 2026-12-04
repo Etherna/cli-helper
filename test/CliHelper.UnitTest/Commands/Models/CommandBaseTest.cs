@@ -56,9 +56,11 @@ namespace Etherna.CliHelper.Commands.Models
 
             public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public string? ReadLine() => null;
-            public void Write(string? value) => output.Append(value);
-            public void Write(string? value, bool addTimeStamp) => output.Append(value);
-            public void Write(string? value, Color foregroundColor)
+            public void Write(string? value) => throw new NotSupportedException();
+            public void Write(string? value, bool addTimeStamp) => throw new NotSupportedException();
+            public void Write(string? value, Color foregroundColor) => throw new NotSupportedException();
+            public void WriteData(string? value) => output.Append(value);
+            public void WriteData(string? value, Color foregroundColor)
             {
                 ColoredWrites.Add((value, foregroundColor));
                 output.Append(value);

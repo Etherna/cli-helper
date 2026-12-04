@@ -23,7 +23,9 @@ namespace Etherna.CliHelper.Services
     /// so their io can be redirected, and the program reacts to the cancel key through it, so a test can press it.
     /// A long run can write a log through it: its lines can start with a time stamp, the successes are
     /// distinguished as the errors are, an exception follows the error it explains, and a progress takes a line
-    /// the next progress replaces.
+    /// the next progress replaces. The data of the program, like the help, are written apart from the log, through
+    /// <see cref="WriteData(string?)"/>, so they can be kept apart from it, as <see cref="ConsoleIoService"/> does
+    /// with <see cref="IoServiceOptions.IsLogOnStandardError"/>.
     /// A write asks for the time stamp, or refuses it, through the overloads taking <c>addTimeStamp</c>, while the
     /// overloads without it follow the default of the io service (<see cref="IoServiceOptions.IsTimeStampAdded"/>
     /// for <see cref="ConsoleIoService"/>): the default stamps a value starting a line of its stream, not one
@@ -78,6 +80,21 @@ namespace Etherna.CliHelper.Services
         /// <param name="value">The value to write</param>
         /// <param name="foregroundColor">The color of the value. Its alpha is ignored</param>
         void Write(string? value, Color foregroundColor);
+
+        /// <summary>
+        /// Write data of the program, like the help asked with <c>--help</c> or a result for a script to read, on
+        /// the output of the data, which can be kept apart from the log. They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write</param>
+        void WriteData(string? value);
+
+        /// <summary>
+        /// Write data of the program in a color, where the output of the data shows colors: see
+        /// <see cref="WriteData(string?)"/>. They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write</param>
+        /// <param name="foregroundColor">The color of the data. Its alpha is ignored</param>
+        void WriteData(string? value, Color foregroundColor);
 
         /// <summary>
         /// Write an error to the output, distinguished from the regular output, starting with the time stamp as the

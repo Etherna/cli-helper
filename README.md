@@ -81,7 +81,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   data.
 - **The log of a long run** — lines with a time stamp, asked by each write or added by default, successes
   in green as the errors are in red, the exception explaining an error, and a progress rewritten on its line
-  on a terminal and kept whole in a log.
+  on a terminal and kept whole in a log. The log can go on the standard error, leaving the standard output
+  to the data of the program, like results for a script to read.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
   by publishing a native probe application and running it.
 
@@ -636,6 +637,17 @@ standard error, and not one continuing a line: `Write("Waiting for the postage b
 `false` refuses it, like a banner or a separator, while `true` stamps even inside a line. The help and the
 exceptions are never stamped. An io service the program creates outside the container takes the same
 options: `new ConsoleIoService(ioServiceOptions)`.
+
+A program writing data on the standard output for a script to read, like a JSON line for each result,
+writes its log on the standard error: `new IoServiceOptions { IsLogOnStandardError = true }` moves there
+the lines, the successes, the colored writes and the progress, with the errors. They follow the standard
+error: colored, and the progress rewritten in place, while it is a terminal, whatever the standard output
+is. The standard output is left to the data, written with `WriteData`, never stamped, and the help is
+written that way, so `tool --help | less` still pages it. `tool | jq .` then shows the log on the terminal
+and passes only the data to `jq`, while `tool 2> log.txt` keeps the log in a file, every progress
+included. With the standard output redirected, a progress is cut to the width .NET reads from another
+stream: on Windows the console of the standard error, on Unix the terminal of the standard input with
+.NET 9 or later, and 80 columns when that is redirected too or on .NET 8.
 
 ### Configure the services from the args
 

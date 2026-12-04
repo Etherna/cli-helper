@@ -21,22 +21,28 @@ using System.Threading;
 namespace Etherna.CliHelper.Services
 {
     /// <summary>
-    /// The <see cref="IIoService"/> on the system console. The output is written to the standard output, and the
-    /// errors to the standard error, so a redirected or piped output carries no error. The errors are in dark red
-    /// on a terminal, while the standard output is not redirected: the console sets its colors through it.
+    /// The <see cref="IIoService"/> on the system console. The log is written to the standard output, and the
+    /// errors to the standard error, so a redirected or piped output carries no error. With
+    /// <see cref="IoServiceOptions.IsLogOnStandardError"/> the log is written to the standard error too, leaving
+    /// the standard output to the data of the program, like the help: the data are always written to the standard
+    /// output.
+    /// The errors are in dark red on a terminal, while the standard output is not redirected: the console sets its
+    /// colors through it. With the log on the standard error, the colors of the log and of the errors are written
+    /// there, as sequences, and follow the standard error.
     /// A colored value is written in its exact color where the terminal declares it can (<c>COLORTERM</c> set to
     /// <c>truecolor</c> or <c>24bit</c>, or a Windows console interpreting the virtual terminal sequences), in the
     /// nearest of the 256 colors where <c>TERM</c> names them, and in the nearest <see cref="ConsoleColor"/>
-    /// elsewhere. It is written in no color on a redirected output, and when <c>NO_COLOR</c> is set or
-    /// <c>TERM</c> is <c>dumb</c>.
+    /// elsewhere. It is written in no color on a redirected stream, and when <c>NO_COLOR</c> is set or
+    /// <c>TERM</c> is <c>dumb</c>; on the standard error, neither on a Windows console not interpreting the virtual
+    /// terminal sequences.
     /// A key is read waiting for the token it is given, which <see cref="Console.ReadKey()"/> takes none of: the
     /// key is awaited polling the console.
     /// The successes are in dark green, as the errors are in dark red, and an exception is written on the
-    /// standard error, uncolored. A progress rewrites its line in place on a terminal, cut to its width, and the
-    /// next write of any kind closes the line, leaving the last progress on it; on a redirected output each
-    /// progress is a line, so a log keeps them all. The open progress line and the lock serializing the writes
-    /// are of the instance: the container of <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/>
-    /// holds a single one.
+    /// standard error, uncolored. A progress rewrites its line in place while the stream of the log is a terminal,
+    /// cut to the width of the terminal, and the next write of any kind closes the line, leaving the last progress
+    /// on it; on a redirected stream each progress is a line, so a log keeps them all. The open progress line and
+    /// the lock serializing the writes are of the instance: the container of
+    /// <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/> holds a single one.
     /// A write that doesn't say whether it starts with the time stamp follows
     /// <see cref="IoServiceOptions.IsTimeStampAdded"/>, stamping a value that starts a line of its stream, the
     /// standard output or the standard error, and not one continuing the line an earlier write on that stream left
@@ -46,16 +52,15 @@ namespace Etherna.CliHelper.Services
     {
         // Consts.
         // .NET sets the console colors writing on the standard output, and only while it isn't redirected: with
-        // the output redirected, the errors still reach the terminal through the standard error, uncolored.
+        // the output redirected, the errors still reach the terminal through the standard error, uncolored. With
+        // the log on the standard error, its colors are written there as sequences instead.
         private const ConsoleColor ErrorForegroundColor = ConsoleColor.DarkRed;
         private const ConsoleColor SuccessForegroundColor = ConsoleColor.DarkGreen;
 
         // Fields.
-        private static readonly Lazy<ConsoleColorDepth> colorDepth = new(() => GetColorDepth(
-            Console.IsOutputRedirected,
-            Environment.GetEnvironmentVariable,
-            OperatingSystem.IsWindows(),
-            () => OperatingSystem.IsWindows() && NativeMethods.IsVirtualTerminalEnabled()));
+        // The codes of the sequences setting the foreground to a ConsoleColor, by its value: the ones .NET writes
+        // on a terminal of 256 colors, 30 to 37 for the dark colors and 90 to 97 for the bright ones.
+        private static readonly int[] consoleColorCodes = [30, 34, 32, 36, 31, 35, 33, 37, 90, 94, 92, 96, 91, 95, 93, 97];
 
         // The colors of the Windows console, its Campbell scheme, by ConsoleColor value: the 16 colors serve
         // mostly a Windows console not interpreting the virtual terminal sequences.
@@ -79,13 +84,29 @@ namespace Etherna.CliHelper.Services
             Color.FromArgb(0xF2, 0xF2, 0xF2)  //White
         ];
 
+        private readonly ConsoleColorDepth errorColorDepth;
         private readonly Func<int> getWindowWidth;
-        private bool isErrorLineOpen; //whether the last write on the standard error left its line open
+        private bool isErrorLineOpen; //whether the last write on the standard error left its line open, a progress apart
+        private readonly bool isLogRedirected;
         private bool isOutputLineOpen; //whether the last write on the standard output left its line open, a progress apart
-        private readonly bool isOutputRedirected;
         private static readonly TimeSpan keyPollInterval = TimeSpan.FromMilliseconds(50);
         private readonly IoServiceOptions options;
+        private readonly ConsoleColorDepth outputColorDepth;
         private int? progressLength; //the length of the progress line open on the terminal, null with none open
+
+        private static readonly Lazy<ConsoleColorDepth> standardErrorColorDepth = new(() => GetColorDepth(
+            true,
+            Console.IsErrorRedirected,
+            Environment.GetEnvironmentVariable,
+            OperatingSystem.IsWindows(),
+            () => OperatingSystem.IsWindows() && NativeMethods.IsVirtualTerminalEnabled(true)));
+
+        private static readonly Lazy<ConsoleColorDepth> standardOutputColorDepth = new(() => GetColorDepth(
+            false,
+            Console.IsOutputRedirected,
+            Environment.GetEnvironmentVariable,
+            OperatingSystem.IsWindows(),
+            () => OperatingSystem.IsWindows() && NativeMethods.IsVirtualTerminalEnabled(false)));
 
         // A progress can be written by a task in the background while the run writes its lines: the writes are
         // serialized, so that one never splits a colored write or the closing of the progress line.
@@ -94,7 +115,7 @@ namespace Etherna.CliHelper.Services
         // Constructors.
         /// <summary>
         /// Create the io service on the system console, with the default options: a write starts with the time
-        /// stamp only when it asks for it.
+        /// stamp only when it asks for it, and the log is written on the standard output.
         /// </summary>
         public ConsoleIoService()
             : this(new IoServiceOptions())
@@ -107,23 +128,39 @@ namespace Etherna.CliHelper.Services
         /// </summary>
         /// <param name="options">The options of the io service</param>
         public ConsoleIoService(IoServiceOptions options)
-            : this(options, Console.IsOutputRedirected, () => Console.WindowWidth)
+            : this(
+                options,
+                Console.IsOutputRedirected,
+                Console.IsErrorRedirected,
+                standardOutputColorDepth.Value,
+                standardErrorColorDepth.Value,
+                () => Console.WindowWidth)
         { }
 
         /// <summary>
-        /// Create the io service on the system console, with its options and the terminal it writes the progress
-        /// on.
+        /// Create the io service on the system console, with its options and the terminal its streams are on.
         /// </summary>
         /// <param name="options">The options of the io service</param>
         /// <param name="isOutputRedirected">Whether the standard output is redirected</param>
+        /// <param name="isErrorRedirected">Whether the standard error is redirected</param>
+        /// <param name="outputColorDepth">The colors the standard output shows</param>
+        /// <param name="errorColorDepth">The colors the standard error shows</param>
         /// <param name="getWindowWidth">Reads the width of the terminal, in columns</param>
-        internal ConsoleIoService(IoServiceOptions options, bool isOutputRedirected, Func<int> getWindowWidth)
+        internal ConsoleIoService(
+            IoServiceOptions options,
+            bool isOutputRedirected,
+            bool isErrorRedirected,
+            ConsoleColorDepth outputColorDepth,
+            ConsoleColorDepth errorColorDepth,
+            Func<int> getWindowWidth)
         {
             ArgumentNullException.ThrowIfNull(options);
 
+            this.errorColorDepth = errorColorDepth;
             this.getWindowWidth = getWindowWidth;
-            this.isOutputRedirected = isOutputRedirected;
+            isLogRedirected = options.IsLogOnStandardError ? isErrorRedirected : isOutputRedirected;
             this.options = options;
+            this.outputColorDepth = outputColorDepth;
         }
 
         // Events.
@@ -157,47 +194,37 @@ namespace Etherna.CliHelper.Services
 
         /// <inheritdoc />
         public void Write(string? value) =>
-            WriteOnStream(false, value, null, null, false);
+            WriteOnStream(options.IsLogOnStandardError, value, null, null, false);
 
         /// <inheritdoc />
         public void Write(string? value, bool addTimeStamp) =>
-            WriteOnStream(false, value, addTimeStamp, null, false);
+            WriteOnStream(options.IsLogOnStandardError, value, addTimeStamp, null, false);
 
         /// <summary>
-        /// Write a value to the standard output in a color, as the terminal can show it: see
+        /// Write a value to the stream of the log in a color, as the terminal can show it: see
         /// <see cref="ConsoleIoService"/>. It is never stamped.
         /// </summary>
         /// <param name="value">The value to write</param>
         /// <param name="foregroundColor">The color of the value. Its alpha is ignored</param>
-        public void Write(string? value, Color foregroundColor)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                switch (colorDepth.Value)
-                {
-                    case ConsoleColorDepth.TrueColor:
-                        Console.Write(string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"\u001b[38;2;{foregroundColor.R};{foregroundColor.G};{foregroundColor.B}m{value}\u001b[39m"));
-                        break;
-                    case ConsoleColorDepth.Palette256:
-                        Console.Write(string.Create(
-                            CultureInfo.InvariantCulture,
-                            $"\u001b[38;5;{GetPalette256Index(foregroundColor)}m{value}\u001b[39m"));
-                        break;
-                    case ConsoleColorDepth.Palette16:
-                        Console.ForegroundColor = GetNearestConsoleColor(foregroundColor);
-                        Console.Write(value);
-                        Console.ResetColor();
-                        break;
-                    default:
-                        Console.Write(value);
-                        break;
-                }
-                isOutputLineOpen = IsLineLeftOpen(value, isOutputLineOpen);
-            }
-        }
+        public void Write(string? value, Color foregroundColor) =>
+            WriteInColor(options.IsLogOnStandardError, value, foregroundColor);
+
+        /// <summary>
+        /// Write data of the program, like the help or a result for a script to read, on the standard output,
+        /// wherever the log goes. They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write</param>
+        public void WriteData(string? value) =>
+            WriteOnStream(false, value, false, null, false);
+
+        /// <summary>
+        /// Write data of the program on the standard output in a color, as the terminal can show it: see
+        /// <see cref="ConsoleIoService"/>. They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write</param>
+        /// <param name="foregroundColor">The color of the data. Its alpha is ignored</param>
+        public void WriteData(string? value, Color foregroundColor) =>
+            WriteInColor(false, value, foregroundColor);
 
         /// <inheritdoc />
         public void WriteError(string value) =>
@@ -234,19 +261,20 @@ namespace Etherna.CliHelper.Services
 
         /// <inheritdoc />
         public void WriteLine(string? value = null) =>
-            WriteOnStream(false, value, null, null, true);
+            WriteOnStream(options.IsLogOnStandardError, value, null, null, true);
 
         /// <inheritdoc />
         public void WriteLine(string? value, bool addTimeStamp) =>
-            WriteOnStream(false, value, addTimeStamp, null, true);
+            WriteOnStream(options.IsLogOnStandardError, value, addTimeStamp, null, true);
 
         /// <summary>
-        /// Write the progress of a long task. On a terminal it replaces the progress written before on the same
-        /// line, which it takes from its start: it is cut to the width of the terminal, since a line wrapping on
-        /// more rows can't be rewritten, and spaces cover what the previous progress leaves. The next write of
-        /// any kind ends the line, leaving the last progress on it. On a redirected output each progress is
-        /// written as a line. A progress is a line of its own: the line an earlier write left open is ended
-        /// first, and it starts with the time stamp when the io service adds it by default.
+        /// Write the progress of a long task on the stream of the log. While it is a terminal, the progress
+        /// replaces the one written before on the same line, which it takes from its start: it is cut to the width
+        /// of the terminal, since a line wrapping on more rows can't be rewritten, and spaces cover what the
+        /// previous progress leaves. The next write of any kind ends the line, leaving the last progress on it. On
+        /// a redirected stream each progress is written as a line. A progress is a line of its own: the line an
+        /// earlier write left open is ended first, and it starts with the time stamp when the io service adds it
+        /// by default.
         /// </summary>
         /// <param name="value">The progress to write, on a single line</param>
         public void WriteProgress(string value) =>
@@ -264,84 +292,89 @@ namespace Etherna.CliHelper.Services
 
             lock (writeLock)
             {
-                if (isOutputLineOpen)
+                var writer = options.IsLogOnStandardError ? Console.Error : Console.Out;
+                ref var isLineOpen = ref options.IsLogOnStandardError ? ref isErrorLineOpen : ref isOutputLineOpen;
+                if (isLineOpen)
                 {
-                    Console.WriteLine();
-                    isOutputLineOpen = false;
+                    writer.WriteLine();
+                    isLineOpen = false;
                 }
 
                 if (addTimeStamp)
                     value = AddTimeStamp(value);
 
-                if (isOutputRedirected)
+                if (isLogRedirected)
                 {
-                    Console.WriteLine(value);
+                    writer.WriteLine(value);
                     return;
                 }
 
                 //the last column is left free: a terminal can wrap a line filling it
                 var windowWidth = getWindowWidth();
                 var shownValue = windowWidth > 1 && value.Length >= windowWidth ? value[..(windowWidth - 1)] : value;
-                Console.Write("\r" + shownValue + new string(' ', Math.Max(0, (progressLength ?? 0) - shownValue.Length)));
+                writer.Write("\r" + shownValue + new string(' ', Math.Max(0, (progressLength ?? 0) - shownValue.Length)));
                 progressLength = shownValue.Length;
             }
         }
 
         /// <summary>
-        /// Write a success to the standard output, in dark green while the output isn't redirected, starting with
-        /// the time stamp as the io service does by default: see <see cref="ConsoleIoService"/>.
+        /// Write a success to the stream of the log, in dark green as the stream shows colors, starting with the
+        /// time stamp as the io service does by default: see <see cref="ConsoleIoService"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
         public void WriteSuccess(string value) =>
-            WriteOnStream(false, value, null, SuccessForegroundColor, false);
+            WriteOnStream(options.IsLogOnStandardError, value, null, SuccessForegroundColor, false);
 
         /// <summary>
-        /// Write a success to the standard output, in dark green while the output isn't redirected, starting with
-        /// the time stamp when asked: see <see cref="WriteLine(string?, bool)"/>.
+        /// Write a success to the stream of the log, in dark green as the stream shows colors, starting with the
+        /// time stamp when asked: see <see cref="WriteLine(string?, bool)"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
         /// <param name="addTimeStamp">Whether the success starts with the time stamp</param>
         public void WriteSuccess(string value, bool addTimeStamp) =>
-            WriteOnStream(false, value, addTimeStamp, SuccessForegroundColor, false);
+            WriteOnStream(options.IsLogOnStandardError, value, addTimeStamp, SuccessForegroundColor, false);
 
         /// <summary>
-        /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
-        /// line terminator, and starting with the time stamp as the io service does by default: see
+        /// Write a success to the stream of the log, in dark green as the stream shows colors, followed by a line
+        /// terminator, and starting with the time stamp as the io service does by default: see
         /// <see cref="ConsoleIoService"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
         public void WriteSuccessLine(string value) =>
-            WriteOnStream(false, value, null, SuccessForegroundColor, true);
+            WriteOnStream(options.IsLogOnStandardError, value, null, SuccessForegroundColor, true);
 
         /// <summary>
-        /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
-        /// line terminator, and starting with the time stamp when asked: see
-        /// <see cref="WriteLine(string?, bool)"/>.
+        /// Write a success to the stream of the log, in dark green as the stream shows colors, followed by a line
+        /// terminator, and starting with the time stamp when asked: see <see cref="WriteLine(string?, bool)"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
         /// <param name="addTimeStamp">Whether the line starts with the time stamp</param>
         public void WriteSuccessLine(string value, bool addTimeStamp) =>
-            WriteOnStream(false, value, addTimeStamp, SuccessForegroundColor, true);
+            WriteOnStream(options.IsLogOnStandardError, value, addTimeStamp, SuccessForegroundColor, true);
 
         // Helpers.
         /// <summary>
-        /// Get the colors the console shows. The terms on which .NET colors the console through
+        /// Get the colors a stream of the console shows. The terms on which .NET colors the console through
         /// <see cref="Console.ForegroundColor"/> hold for the sequences written here too: no color on a redirected
-        /// output unless DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION asks for it, and none when NO_COLOR is
-        /// set (https://no-color.org), whatever its value.
+        /// stream unless DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION asks for it, and none when NO_COLOR is
+        /// set (https://no-color.org), whatever its value. A Windows console not interpreting the virtual terminal
+        /// sequences is colored by the runtime, which sets the colors through the standard output only: it shows
+        /// none on the standard error.
         /// </summary>
-        /// <param name="isOutputRedirected">Whether the standard output is redirected</param>
+        /// <param name="isStandardError">Whether the stream is the standard error, or the standard output</param>
+        /// <param name="isRedirected">Whether the stream is redirected</param>
         /// <param name="getEnvironmentVariable">Reads an environment variable, null when it is not set</param>
         /// <param name="isWindows">Whether the process runs on Windows</param>
-        /// <param name="isVirtualTerminalEnabled">Reads whether the Windows console interprets the virtual
-        /// terminal sequences</param>
+        /// <param name="isVirtualTerminalEnabled">Reads whether the Windows console of the stream interprets the
+        /// virtual terminal sequences</param>
         internal static ConsoleColorDepth GetColorDepth(
-            bool isOutputRedirected,
+            bool isStandardError,
+            bool isRedirected,
             Func<string, string?> getEnvironmentVariable,
             bool isWindows,
             Func<bool> isVirtualTerminalEnabled)
         {
-            var isColorShown = isOutputRedirected
+            var isColorShown = isRedirected
                 ? getEnvironmentVariable("DOTNET_SYSTEM_CONSOLE_ALLOW_ANSI_COLOR_REDIRECTION") is { } allowRedirection &&
                   (allowRedirection == "1" || allowRedirection.Equals("true", StringComparison.OrdinalIgnoreCase))
                 : getEnvironmentVariable("NO_COLOR") is null;
@@ -350,7 +383,8 @@ namespace Etherna.CliHelper.Services
                 return ConsoleColorDepth.None;
 
             if (isWindows)
-                return isVirtualTerminalEnabled() ? ConsoleColorDepth.TrueColor : ConsoleColorDepth.Palette16;
+                return isVirtualTerminalEnabled() ? ConsoleColorDepth.TrueColor :
+                    isStandardError ? ConsoleColorDepth.None : ConsoleColorDepth.Palette16;
 
             if (getEnvironmentVariable("COLORTERM") is "truecolor" or "24bit")
                 return ConsoleColorDepth.TrueColor;
@@ -427,7 +461,7 @@ namespace Etherna.CliHelper.Services
             if (progressLength is null)
                 return;
 
-            Console.WriteLine();
+            (options.IsLogOnStandardError ? Console.Error : Console.Out).WriteLine();
             progressLength = null;
         }
 
@@ -437,6 +471,13 @@ namespace Etherna.CliHelper.Services
             (color.B - otherColor.B) * (color.B - otherColor.B);
 
         /// <summary>
+        /// Get a value in a <see cref="ConsoleColor"/>, between the sequences setting it and resetting the
+        /// foreground.
+        /// </summary>
+        private static string GetValueInConsoleColor(string? value, ConsoleColor color) =>
+            string.Create(CultureInfo.InvariantCulture, $"\u001b[{consoleColorCodes[(int)color]}m{value}\u001b[39m");
+
+        /// <summary>
         /// Whether a line is left open after writing a value without a line terminator: a value ending with one
         /// closes it, and an empty one leaves it as it was.
         /// </summary>
@@ -444,18 +485,63 @@ namespace Etherna.CliHelper.Services
             string.IsNullOrEmpty(value) ? wasLineOpen : !value.EndsWith('\n');
 
         /// <summary>
+        /// Write a value on the standard output or error in a color, as the stream shows colors, ending the
+        /// progress line first. Called for the colored writes of the log and of the data.
+        /// </summary>
+        /// <param name="isOnStandardError">Whether the value is written on the standard error</param>
+        /// <param name="value">The value to write</param>
+        /// <param name="foregroundColor">The color of the value</param>
+        private void WriteInColor(bool isOnStandardError, string? value, Color foregroundColor)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+
+                var writer = isOnStandardError ? Console.Error : Console.Out;
+                switch (isOnStandardError ? errorColorDepth : outputColorDepth)
+                {
+                    case ConsoleColorDepth.TrueColor:
+                        writer.Write(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"\u001b[38;2;{foregroundColor.R};{foregroundColor.G};{foregroundColor.B}m{value}\u001b[39m"));
+                        break;
+                    case ConsoleColorDepth.Palette256:
+                        writer.Write(string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"\u001b[38;5;{GetPalette256Index(foregroundColor)}m{value}\u001b[39m"));
+                        break;
+                    //the runtime sets the console colors through the standard output only
+                    case ConsoleColorDepth.Palette16 when isOnStandardError:
+                        writer.Write(GetValueInConsoleColor(value, GetNearestConsoleColor(foregroundColor)));
+                        break;
+                    case ConsoleColorDepth.Palette16:
+                        Console.ForegroundColor = GetNearestConsoleColor(foregroundColor);
+                        writer.Write(value);
+                        Console.ResetColor();
+                        break;
+                    default:
+                        writer.Write(value);
+                        break;
+                }
+
+                ref var isLineOpen = ref isOnStandardError ? ref isErrorLineOpen : ref isOutputLineOpen;
+                isLineOpen = IsLineLeftOpen(value, isLineOpen);
+            }
+        }
+
+        /// <summary>
         /// Write a value on the standard output or error, ending the progress line first. With no time stamp asked
         /// or refused, the value starts with it when the io service adds it by default, it has something to write,
         /// and its stream has no line left open by an earlier write. Called for every write but the progress, the
-        /// colored one and the exception.
+        /// colored ones and the exception.
         /// </summary>
-        /// <param name="isError">Whether the value is written on the standard error</param>
+        /// <param name="isOnStandardError">Whether the value is written on the standard error</param>
         /// <param name="value">The value to write</param>
         /// <param name="addTimeStamp">Whether the value starts with the time stamp, null to follow the default</param>
         /// <param name="foregroundColor">The color of the value, null for the color of the terminal</param>
         /// <param name="isLineEnded">Whether the value is followed by a line terminator</param>
         private void WriteOnStream(
-            bool isError,
+            bool isOnStandardError,
             string? value,
             bool? addTimeStamp,
             ConsoleColor? foregroundColor,
@@ -465,18 +551,27 @@ namespace Etherna.CliHelper.Services
             {
                 CloseProgress();
 
-                ref var isLineOpen = ref isError ? ref isErrorLineOpen : ref isOutputLineOpen;
+                ref var isLineOpen = ref isOnStandardError ? ref isErrorLineOpen : ref isOutputLineOpen;
                 if (addTimeStamp ?? (options.IsTimeStampAdded && !isLineOpen && !string.IsNullOrEmpty(value)))
                     value = AddTimeStamp(value);
 
-                var writer = isError ? Console.Error : Console.Out;
-                if (foregroundColor is not null)
-                    Console.ForegroundColor = foregroundColor.Value;
+                //with the log on the standard error, the colors are written there as sequences: the runtime sets
+                //them through the standard output
+                var isColorWrittenAsSequence = isOnStandardError && options.IsLogOnStandardError;
+                var runtimeColor = isColorWrittenAsSequence ? null : foregroundColor;
+                var shownValue = isColorWrittenAsSequence && foregroundColor is not null &&
+                                 errorColorDepth != ConsoleColorDepth.None
+                    ? GetValueInConsoleColor(value, foregroundColor.Value)
+                    : value;
+
+                var writer = isOnStandardError ? Console.Error : Console.Out;
+                if (runtimeColor is not null)
+                    Console.ForegroundColor = runtimeColor.Value;
                 if (isLineEnded)
-                    writer.WriteLine(value);
+                    writer.WriteLine(shownValue);
                 else
-                    writer.Write(value);
-                if (foregroundColor is not null)
+                    writer.Write(shownValue);
+                if (runtimeColor is not null)
                     Console.ResetColor();
 
                 isLineOpen = !isLineEnded && IsLineLeftOpen(value, isLineOpen);
