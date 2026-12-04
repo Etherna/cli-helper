@@ -101,6 +101,18 @@ namespace Etherna.CliHelper.Services
             this.isOutputRedirected = isOutputRedirected;
         }
 
+        // Events.
+        /// <summary>
+        /// Raised when the user presses Ctrl+C or Ctrl+Break on the console: a handler is added to
+        /// <see cref="Console.CancelKeyPress"/>. When no handler sets <see cref="ConsoleCancelEventArgs.Cancel"/>,
+        /// the key ends the process.
+        /// </summary>
+        public event ConsoleCancelEventHandler? CancelKeyPress
+        {
+            add => Console.CancelKeyPress += value;
+            remove => Console.CancelKeyPress -= value;
+        }
+
         // Methods.
         /// <summary>
         /// Read the next key pressed by the user, echoed on the console. While the token can be canceled, the

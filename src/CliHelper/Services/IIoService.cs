@@ -20,13 +20,21 @@ namespace Etherna.CliHelper.Services
 {
     /// <summary>
     /// The input and output of the commands. Commands read and write through it in place of the console,
-    /// so their io can be redirected.
+    /// so their io can be redirected, and the program reacts to the cancel key through it, so a test can press it.
     /// A long run can write a log through it: its lines can start with a time stamp, the successes are
     /// distinguished as the errors are, an exception follows the error it explains, and a progress takes a line
     /// the next progress replaces.
     /// </summary>
     public interface IIoService
     {
+        // Events.
+        /// <summary>
+        /// Raised when the user presses the cancel key, Ctrl+C or Ctrl+Break. A handler setting
+        /// <see cref="ConsoleCancelEventArgs.Cancel"/> keeps the process running, and can turn the key into the
+        /// cancellation of the run, whose token source the application owns.
+        /// </summary>
+        event ConsoleCancelEventHandler? CancelKeyPress;
+
         // Methods.
         /// <summary>
         /// Read the next key pressed by the user.

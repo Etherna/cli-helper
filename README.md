@@ -76,8 +76,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   application can change or turn off. They are written as the terminal can show them, and not at all on a
   redirected output or with `NO_COLOR` set.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
-  the console by `ConsoleIoService`, so a test can capture what they print. The errors go to the standard
-  error, so a redirected or piped output carries only the data.
+  the console by `ConsoleIoService`, so a test can capture what they print, and press the Ctrl+C the
+  program reacts to. The errors go to the standard error, so a redirected or piped output carries only the
+  data.
 - **The log of a long run** — lines with a time stamp, successes in green as the errors are in red, the
   exception explaining an error, and a progress rewritten on its line on a terminal and kept whole in a log.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
@@ -414,7 +415,9 @@ root commands: `AddCommand` adds a command, with a delegate adding its sub comma
 more commands at the same level. Then the root command is resolved from the container and run on the
 args: `RunAsync` parses them, and prints the help they ask for or executes the path of commands. It also
 takes the cancellation token of the run: the application owns its source, and decides what cancels it,
-here the first Ctrl+C, while a second one ends the process. A command stopped by it ends the run with an
+here the first Ctrl+C, while a second one ends the process. The key is taken from the `CancelKeyPress` of
+the io service, which `ConsoleIoService` raises for the Ctrl+C of the console, so a test of the program
+can press it on its own io service. A command stopped by it ends the run with an
 `OperationCanceledException`. A command asking the user for a key hands the token to
 `IoService.ReadKey(cancellationToken)`, so the first Ctrl+C stops the question too, instead of leaving it
 waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the console. A
@@ -442,7 +445,7 @@ var ioService = serviceProvider.GetRequiredService<IIoService>();
 
 // The first Ctrl+C cancels the run, a second one ends the process.
 var cancellation = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
+ioService.CancelKeyPress += (_, e) =>
 {
     e.Cancel = !cancellation.IsCancellationRequested;
     cancellation.Cancel();

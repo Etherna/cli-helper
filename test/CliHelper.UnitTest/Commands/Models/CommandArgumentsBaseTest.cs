@@ -59,6 +59,12 @@ namespace Etherna.CliHelper.Commands.Models
             private readonly StringBuilder error = new();
             private readonly StringBuilder output = new();
 
+            public event ConsoleCancelEventHandler? CancelKeyPress
+            {
+                add => throw new NotSupportedException();
+                remove => throw new NotSupportedException();
+            }
+
             public List<(string? Value, System.Drawing.Color Color)> ColoredWrites { get; } = [];
             public string Error => error.ToString();
             public string Output => output.ToString();
