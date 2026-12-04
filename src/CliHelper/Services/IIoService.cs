@@ -97,6 +97,13 @@ namespace Etherna.CliHelper.Services
         void WriteData(string? value, Color foregroundColor);
 
         /// <summary>
+        /// Write data of the program followed by a line terminator, like a JSON line for each result a script
+        /// reads: see <see cref="WriteData(string?)"/>. They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write, null for the line terminator alone</param>
+        void WriteDataLine(string? value = null);
+
+        /// <summary>
         /// Write an error to the output, distinguished from the regular output, starting with the time stamp as the
         /// io service does by default: see <see cref="IIoService"/>.
         /// </summary>

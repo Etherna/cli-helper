@@ -642,7 +642,8 @@ A program writing data on the standard output for a script to read, like a JSON 
 writes its log on the standard error: `new IoServiceOptions { IsLogOnStandardError = true }` moves there
 the lines, the successes, the colored writes and the progress, with the errors. They follow the standard
 error: colored, and the progress rewritten in place, while it is a terminal, whatever the standard output
-is. The standard output is left to the data, written with `WriteData`, never stamped, and the help is
+is. The standard output is left to the data, written with `WriteData`, or `WriteDataLine` for a line of
+them, like `ioService.WriteDataLine(JsonSerializer.Serialize(result))`, never stamped. The help is
 written that way, so `tool --help | less` still pages it. `tool | jq .` then shows the log on the terminal
 and passes only the data to `jq`, while `tool 2> log.txt` keeps the log in a file, every progress
 included. With the standard output redirected, a progress is cut to the width .NET reads from another

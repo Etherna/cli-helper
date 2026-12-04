@@ -77,6 +77,7 @@ namespace Etherna.CliHelper.Services
             { io => io.Write("data", Color.Red), "", "data" },
             { io => io.WriteData("data"), "data", "" },
             { io => io.WriteData("data", Color.Red), "data", "" },
+            { io => io.WriteDataLine("data"), "data" + Environment.NewLine, "" },
             { io => io.WriteLine("data"), "", "data" + Environment.NewLine },
             { io => io.WriteLine("data", false), "", "data" + Environment.NewLine },
             { io => io.WriteProgress("data"), "", "data" + Environment.NewLine },
@@ -362,6 +363,29 @@ namespace Etherna.CliHelper.Services
             // Assert.
             Assert.Equal(expectedOutput, output.ToString());
             Assert.Equal(expectedError, error.ToString());
+        }
+
+        // The data share the standard output with a log stamping its lines: they start lines, and are never
+        // stamped, while a line of data ends its line like a line of the log.
+        [Fact]
+        public void WriteDataMethodsNeverStartWithTheDefaultTimeStamp()
+        {
+            // Setup.
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+
+            // Action.
+            ioService.WriteDataLine("first");
+            ioService.WriteData("second", Color.Red);
+            ioService.WriteDataLine();
+            ioService.WriteData("third");
+            ioService.WriteDataLine();
+            ioService.WriteLine("log");
+
+            // Assert.
+            Assert.Equal(
+                "first" + Environment.NewLine + "second" + Environment.NewLine + "third" + Environment.NewLine +
+                "[ts] log" + Environment.NewLine,
+                TimeStampsRegex().Replace(output.ToString(), "[ts] "));
         }
 
         [Fact]

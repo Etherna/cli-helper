@@ -226,6 +226,14 @@ namespace Etherna.CliHelper.Services
         public void WriteData(string? value, Color foregroundColor) =>
             WriteInColor(false, value, foregroundColor);
 
+        /// <summary>
+        /// Write data of the program on the standard output, wherever the log goes, followed by a line terminator.
+        /// They are never stamped.
+        /// </summary>
+        /// <param name="value">The data to write, null for the line terminator alone</param>
+        public void WriteDataLine(string? value = null) =>
+            WriteOnStream(false, value, false, null, true);
+
         /// <inheritdoc />
         public void WriteError(string value) =>
             WriteOnStream(true, value, null, ErrorForegroundColor, false);

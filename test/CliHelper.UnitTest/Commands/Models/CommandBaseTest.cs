@@ -65,6 +65,7 @@ namespace Etherna.CliHelper.Commands.Models
                 ColoredWrites.Add((value, foregroundColor));
                 output.Append(value);
             }
+            public void WriteDataLine(string? value = null) => throw new NotSupportedException();
             public void WriteError(string value) => error.Append(value);
             public void WriteError(string value, bool addTimeStamp) => throw new NotSupportedException();
             public void WriteErrorLine(string value) => error.AppendLine(value);
