@@ -559,7 +559,9 @@ green on a terminal as the errors are in dark red, and `WriteException` writes t
 the exception explaining the error just written, on the standard error, uncolored. `WriteProgress` writes
 the progress of a long task: on a terminal it rewrites its line in place, cut to the width of the terminal,
 and the next write of any kind ends the line, leaving the last progress on it; on a redirected output each
-progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%.
+progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%. The
+container holds one io service, which the commands and the services share, so a line written by a command
+ends the progress a service left open; an instance created outside the container doesn't know about it.
 
 ```csharp
 using Etherna.CliHelper.Services;

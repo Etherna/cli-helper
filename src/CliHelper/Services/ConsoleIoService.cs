@@ -34,7 +34,9 @@ namespace Etherna.CliHelper.Services
     /// The successes are in dark green, as the errors are in dark red, and an exception is written on the
     /// standard error, uncolored. A progress rewrites its line in place on a terminal, cut to its width, and the
     /// next write of any kind closes the line, leaving the last progress on it; on a redirected output each
-    /// progress is a line, so a log keeps them all.
+    /// progress is a line, so a log keeps them all. The open progress line and the lock serializing the writes
+    /// are of the instance: the container of <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/>
+    /// holds a single one.
     /// </summary>
     public class ConsoleIoService : IIoService
     {
