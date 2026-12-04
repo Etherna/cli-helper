@@ -17,18 +17,26 @@ using System;
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// Declare the description of a command, shown in its help and in the one of its parent command. Every
-    /// command declares it: the help reads it from the command type, with no instance of the command.
+    /// Declare the description of a command, shown in its help and in the one of its parent command, and its
+    /// details, shown in its help alone. Every command declares it: the help reads it from the command type,
+    /// with no instance of the command.
     /// </summary>
-    /// <param name="description">The description of the command</param>
+    /// <param name="description">The description of the command, on one line</param>
     [AttributeUsage(AttributeTargets.Class, Inherited = false)]
     public sealed class CommandDescriptionAttribute(string description) : Attribute
     {
         // Properties.
         /// <summary>
-        /// The description of the command.
+        /// The description of the command, on one line: it is also the line of the command in the help of its
+        /// parent command.
         /// </summary>
         public string Description { get; } = description;
+        /// <summary>
+        /// The details of the command, like notes, the format of a file it reads or examples of use, on as many
+        /// lines as they need. They are shown in the help of the command alone, after its arguments and its
+        /// options, as they are given. Null by default, for no details.
+        /// </summary>
+        public string? Details { get; set; }
         /// <summary>
         /// Whether the command prints its help when nothing follows it in the args, instead of being executed.
         /// True by default: a command that runs with no args sets it to false.

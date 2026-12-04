@@ -241,6 +241,7 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(output, "Usage:  root stamp print [OPTIONS] TEXT");
             Require(output, "  TEXT string    Text to print");
             Require(output, "Options of root stamp:");
+            Require(output, "The mark of the ink comes first, the one of stamp last.");
 
             return "printed the help of a command from its type, without creating it";
         }
