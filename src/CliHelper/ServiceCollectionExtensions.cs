@@ -27,6 +27,9 @@ namespace Etherna.CliHelper
         /// <summary>
         /// Register the command manager, with the io service the commands read and write through, and the colors
         /// of the help. The commands are added on the returned configuration.
+        /// The io service is a singleton: the commands and every service receiving it from the container write
+        /// through the same instance, so a line written by one ends the progress another one left open. An
+        /// instance created outside the container doesn't know about it.
         /// </summary>
         /// <typeparam name="TIoService">The io service implementation, like <see cref="ConsoleIoService"/></typeparam>
         /// <param name="services">The service collection</param>
@@ -41,10 +44,8 @@ namespace Etherna.CliHelper
         {
             var config = new CommandManagerConfiguration(services);
 
-            // Add transient services.
-            services.AddTransient<IIoService, TIoService>();
-
             // Add singleton services.
+            services.AddSingleton<IIoService, TIoService>();
             services.AddSingleton<ICommandManager>(
                 sp =>
                 {
