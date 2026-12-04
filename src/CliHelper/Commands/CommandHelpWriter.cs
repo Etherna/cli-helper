@@ -28,7 +28,7 @@ namespace Etherna.CliHelper.Commands
         // Methods.
         /// <summary>
         /// Write the help of a command: its description, its usage, its aliases, its sub commands, its
-        /// arguments, its options and the ones of its ancestors, and their requirements.
+        /// arguments, its options and the ones of its ancestors, their requirements, and its details.
         /// </summary>
         /// <param name="commandMap">The map of the command</param>
         /// <returns>The help, with its headers and names to color</returns>
@@ -123,6 +123,13 @@ namespace Etherna.CliHelper.Commands
                 help.AppendHeader("Option requirements:").AppendLine();
                 foreach (var requirementHelpLine in requirementHelpLines)
                     help.AppendLine("  " + requirementHelpLine);
+                help.AppendLine();
+            }
+
+            // Add details.
+            if (commandMap.Details is not null)
+            {
+                help.AppendLine(commandMap.Details);
                 help.AppendLine();
             }
 

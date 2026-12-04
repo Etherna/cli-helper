@@ -84,6 +84,12 @@ namespace Etherna.CliHelper.Commands
         [CommandDescription("Alias declared twice")]
         private sealed class TwiceCommand : CommandBase;
 
+        [CommandDescription("""
+            Description
+            on two lines
+            """)]
+        private sealed class TwoLinesCommand : CommandBase;
+
         [CommandAlias("Up")]
         [CommandDescription("Uppercase alias")]
         private sealed class UpperCommand : CommandBase;
@@ -121,6 +127,21 @@ namespace Etherna.CliHelper.Commands
                 () => configuration.AddCommand<RootCommand>(root => root.AddCommand<PlainCommand>()));
             Assert.Equal(
                 "Command 'root plain' declares no description: add [CommandDescription(\"...\")] to PlainCommand",
+                exception.Message);
+        }
+
+        // The description is also the line of the command in the help of its parent.
+        [Fact]
+        public void AddCommandRejectsADescriptionOfMoreThanOneLine()
+        {
+            // Setup.
+            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+
+            // Action and assert.
+            var exception = Assert.Throws<InvalidOperationException>(
+                () => configuration.AddCommand<RootCommand>(root => root.AddCommand<TwoLinesCommand>()));
+            Assert.Equal(
+                "Command 'root twolines' declares a description of more than one line: keep one, and move the rest to [CommandDescription(\"...\", Details = \"...\")] on TwoLinesCommand",
                 exception.Message);
         }
 

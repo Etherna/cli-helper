@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 namespace Etherna.CliHelper.AotCompatibility
 {
     // Built with a service configured from the args, and reading the options of the command above it.
-    [CommandDescription("Print a stamped text")]
+    [CommandDescription("Print a stamped text", Details = "The mark of the ink comes first, the one of stamp last.")]
     internal sealed class PrintCommand(StampInk ink) : CommandWithArgumentsBase<PrintCommandArguments>
     {
         // Protected methods.

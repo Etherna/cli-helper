@@ -103,7 +103,10 @@ namespace Etherna.CliHelper.Commands.Models
             public bool RootIgnoreUpdate { get; set; }
         }
 
-        [CommandDescription("Fund a resource")]
+        [CommandDescription("Fund a resource", Details = """
+            Pinning keeps the resource on the nodes.
+            Traffic pays for its downloads.
+            """)]
         private sealed class FundCommand : CommandWithOptionsBase<FundCommandOptions>
         {
             private readonly ExecutionRecorder recorder;
@@ -271,6 +274,9 @@ namespace Etherna.CliHelper.Commands.Models
             "Option requirements:",
             "  --pin, --traffic at least one is required.",
             "  --retries has min value 1.",
+            "",
+            "Pinning keeps the resource on the nodes.",
+            "Traffic pays for its downloads.",
             "",
             "Run 'root resource fund -h' or 'root resource fund --help' to print help.",
             "");

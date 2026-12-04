@@ -70,7 +70,8 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   configuration file, an environment variable or a prompt. The args are left as the shell gives them.
 - **Generated help** — `-h` and `--help` print the description, the usage, the sub commands, the
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
-  hand-written help text, and no command created to print it.
+  hand-written usage or option list, and no command created to print it. What the one line description
+  can't hold, like notes or examples, goes in the details of the command, shown in its help alone.
 - **Colored help** — the section headers and the names the user types are colored, in colors the
   application can change or turn off. They are written as the terminal can show them, and not at all on a
   redirected output or with `NO_COLOR` set.
@@ -114,8 +115,8 @@ tool              -p/--profile string
 
 ### Define the commands
 
-A command declares its description with `CommandDescription`, shown in its help and in the one of its
-parent, and what it takes from the args with the class it derives from: `CommandBase` for neither
+A command declares its description with `CommandDescription`, on one line, shown in its help and in the
+one of its parent, and what it takes from the args with the class it derives from: `CommandBase` for neither
 arguments nor options, `CommandWithOptionsBase<TOptions>` for options, `CommandWithArgumentsBase<TArguments>`
 for arguments, and `CommandBase<TArguments, TOptions>` for both. A command with sub commands runs nothing
 by itself: the default `ExecuteAsync` dispatches to the sub command the args select, and args selecting
@@ -295,7 +296,10 @@ using System.Threading;
 using System.Threading.Tasks;
 
 // tool clock later: the UTC time some hours from now, given as an argument.
-[CommandDescription("Print the UTC time some hours from now")]
+[CommandDescription("Print the UTC time some hours from now", Details = """
+    The hours count from the current UTC time, and the time is printed
+    in the universal sortable format, like 2026-11-26 20:16:42Z.
+    """)]
 public sealed class LaterCommand(TimeProvider timeProvider) : CommandWithArgumentsBase<LaterCommandArguments>
 {
     protected override Task ExecuteAsync(string[] commandArgs, CancellationToken cancellationToken)
@@ -316,7 +320,7 @@ public sealed class LaterCommandArguments : CommandArgumentsBase
 }
 ```
 
-The usage line names the arguments, and the help describes them:
+The usage line names the arguments, the help describes them, and ends with the details of the command:
 
 ```text
 $ tool clock later --help
@@ -334,10 +338,16 @@ Options of tool:
 Argument requirements:
   HOURS has value in range [1, 48].
 
+The hours count from the current UTC time, and the time is printed
+in the universal sortable format, like 2026-11-26 20:16:42Z.
+
 Run 'tool clock later -h' or 'tool clock later --help' to print help.
 ```
 
-The arguments and the options write their own section of the help. A class overriding `AppendHelp` adds to
+The `Details` of `CommandDescription` hold what doesn't fit the description, like notes or examples of use,
+on as many lines as they need, and are printed as they are written, after the arguments and the options. The
+help of `tool clock` lists `later` with its description alone, which is why the description is one line:
+`AddCommand` refuses one of more lines. The arguments and the options write their own section of the help. A class overriding `AppendHelp` adds to
 it, like the format of a file that an argument names, through the `HelpBuilder` it receives: `AppendHeader`
 writes a section header and `AppendName` a name the user types, in the colors of the rest of the help. The
 arguments overriding `UsageHelpString` change how the usage line names them. A command with sub commands
@@ -463,7 +473,7 @@ of them, a line each. The library writes no error itself: the program prints the
 `WriteErrorLine`, which `ConsoleIoService` writes on the standard error, so `tool greet --times 0 > out.txt`
 leaves `out.txt` empty and shows the error on the terminal. A mistake of the application, like two
 commands of a path defining the same option name, throws `InvalidOperationException` instead: `AddCommand`
-throws it for a command declaring no description.
+throws it for a command declaring no description, or one of more than one line.
 
 ```text
 $ tool

@@ -24,7 +24,7 @@ namespace Etherna.CliHelper.Commands
 {
     /// <summary>
     /// A command of the tree, with its parent and its sub commands, and what its type declares: its names, its
-    /// description, its arguments and its options. It is the configuration of its sub commands.
+    /// description and its details, its arguments and its options. It is the configuration of its sub commands.
     /// </summary>
     public sealed class CommandMap : ICommandManagerConfiguration
     {
@@ -53,7 +53,11 @@ namespace Etherna.CliHelper.Commands
             var description = commandType.GetCustomAttribute<CommandDescriptionAttribute>(false) ??
                 throw new InvalidOperationException(
                     $"Command '{PathNames}' declares no description: add [CommandDescription(\"...\")] to {commandType.Name}");
+            if (description.Description.Contains('\n', StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    $"Command '{PathNames}' declares a description of more than one line: keep one, and move the rest to [CommandDescription(\"...\", Details = \"...\")] on {commandType.Name}");
             Description = description.Description;
+            Details = description.Details;
             PrintHelpWithNoArgs = description.PrintHelpWithNoArgs;
         }
 
@@ -104,6 +108,11 @@ namespace Etherna.CliHelper.Commands
         /// </summary>
         internal string Description { get; }
         /// <summary>
+        /// The details of the command, declared with <see cref="CommandDescriptionAttribute"/>, or null when it
+        /// declares none.
+        /// </summary>
+        internal string? Details { get; }
+        /// <summary>
         /// The name of the command: its type name without "Command", lowercased.
         /// </summary>
         internal string Name { get; }
@@ -146,9 +155,9 @@ namespace Etherna.CliHelper.Commands
         /// <typeparam name="TCommand">The command type</typeparam>
         /// <param name="configSubCommands">Adds the sub commands of the command, on its own configuration</param>
         /// <returns>This command map, to add more sub commands of the same command</returns>
-        /// <exception cref="InvalidOperationException">The command declares no description, or an alias of the
-        /// command is not valid, or its name or an alias is already used by another sub command of this
-        /// command</exception>
+        /// <exception cref="InvalidOperationException">The command declares no description, or one of more than
+        /// one line, or an alias of the command is not valid, or its name or an alias is already used by another
+        /// sub command of this command</exception>
         public ICommandManagerConfiguration AddCommand<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(
             Action<ICommandManagerConfiguration>? configSubCommands = null)
@@ -187,7 +196,8 @@ namespace Etherna.CliHelper.Commands
         /// <summary>
         /// Create the map of a command, reading from its type what it declares.
         /// </summary>
-        /// <exception cref="InvalidOperationException">The command declares no description</exception>
+        /// <exception cref="InvalidOperationException">The command declares no description, or one of more than
+        /// one line</exception>
         internal static CommandMap Create<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(
             CommandMap? parentCommandMap)
