@@ -28,6 +28,13 @@ namespace Etherna.CliHelper.AotCompatibility
         // Fields.
         private readonly StringBuilder output = new();
 
+        // Events.
+        public event ConsoleCancelEventHandler? CancelKeyPress
+        {
+            add => throw new NotSupportedException();
+            remove => throw new NotSupportedException();
+        }
+
         // Properties.
         public string Output => output.ToString();
 

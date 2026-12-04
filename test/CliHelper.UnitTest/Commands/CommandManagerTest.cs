@@ -36,6 +36,12 @@ namespace Etherna.CliHelper.Commands
         {
             private readonly StringBuilder output = new();
 
+            public event ConsoleCancelEventHandler? CancelKeyPress
+            {
+                add => throw new NotSupportedException();
+                remove => throw new NotSupportedException();
+            }
+
             public string Output => output.ToString();
 
             public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
