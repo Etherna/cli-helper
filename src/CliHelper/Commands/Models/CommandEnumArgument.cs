@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -21,7 +22,7 @@ namespace Etherna.CliHelper.Commands.Models
     /// <summary>
     /// The definition of an argument of a command, with values of an enum type: one of its names, in any case,
     /// or the number of one of its values. A number the enum doesn't define, or a combination of flags, is a
-    /// mistake of the user.
+    /// mistake of the user. The help lists the names of the enum, lowercased, under the description.
     /// </summary>
     /// <typeparam name="TEnum">The enum type of the values</typeparam>
     /// <param name="name">The name, uppercase letters, digits and underscores starting with a letter, like
@@ -67,6 +68,13 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public IReadOnlyList<TEnum> Values => values;
         CommandArgument ICommandArgumentValues<TEnum>.Argument => this;
+
+        // Internal properties.
+        /// <summary>
+        /// The names of the enum, lowercased: the parse accepts them in any case.
+        /// </summary>
+        internal override IReadOnlyList<string> AllowedValues =>
+            [.. Enum.GetNames<TEnum>().Select(n => n.ToLowerInvariant())];
 
         // Protected helpers.
         private protected override void ConvertValue(string value, string commandPathNames)

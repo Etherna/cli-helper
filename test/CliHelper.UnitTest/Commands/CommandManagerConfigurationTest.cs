@@ -165,7 +165,7 @@ namespace Etherna.CliHelper.Commands
         [InlineData(new[] { "copy", "-x", "a.txt" }, "tool copy: '-x' is not a valid option.")]
         [InlineData(new[] { "copy", "-f" }, "tool copy: SOURCE is required.")]
         [InlineData(new[] { "copy", "a.txt", "b.txt", "c.txt" }, "tool copy: unexpected argument 'c.txt'.")]
-        [InlineData(new[] { "--retries", "x", "status" }, "tool: 'x' is not a valid int32 for --retries.")]
+        [InlineData(new[] { "--retries", "x", "status" }, "tool: 'x' is not valid for --retries int32.")]
         [InlineData(new[] { "vimeo" }, "tool: 'vimeo' is not a valid command.")]
         [InlineData(new[] { "-p", "work" }, "tool: COMMAND is required.")] //only options follow the command
         public void ParseRejectsInvalidArgs(string[] args, string expectedMessage)

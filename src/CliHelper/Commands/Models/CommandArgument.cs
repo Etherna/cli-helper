@@ -26,11 +26,16 @@ namespace Etherna.CliHelper.Commands.Models
     /// <see cref="CommandEnumArgument{TEnum}"/> with values of an enum type, or a
     /// <see cref="CommandConvertedArgument{TValue}"/> with values the application converts, declared as a
     /// property of its <see cref="CommandArgumentsBase"/>, holding a single instance.
+    /// The help and the errors name the values of an argument by their type, unless the argument names them with
+    /// <see cref="ValueName"/>, like
+    /// <c>new("RESOURCE_REF", "Reference of the resource") { ValueName = "reference" }</c>.
     /// </summary>
     public abstract class CommandArgument
     {
         // Fields.
+        private readonly string _valueName;
         private static readonly Regex nameRegex = new("^[A-Z][A-Z0-9_]*$");
+        private static readonly Regex valueNameRegex = new("^[a-z][a-z0-9-]*$");
 
         // Constructor.
         private protected CommandArgument(
@@ -45,6 +50,7 @@ namespace Etherna.CliHelper.Commands.Models
             if (!nameRegex.IsMatch(name))
                 throw new ArgumentException("Invalid argument name");
 
+            _valueName = valueType.Name.ToLowerInvariant();
             DeclarationFilePath = declarationFilePath;
             DeclarationLine = declarationLine;
             Description = description;
@@ -77,11 +83,35 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         public string Name { get; }
         /// <summary>
-        /// The type of the values of the argument, in the help.
+        /// The name of the values of the argument, as the help and the errors show them:
+        /// <c>RESOURCE_REF reference</c>, <c>'x' is not valid for RESOURCE_REF reference.</c> It is the name of
+        /// their type, lowercased, unless the argument sets it, as lowercase letters, digits and dashes starting
+        /// with a letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">The name set is not valid</exception>
+        public string ValueName
+        {
+            get => _valueName;
+            init
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (!valueNameRegex.IsMatch(value))
+                    throw new ArgumentException("Invalid value name");
+
+                _valueName = value;
+            }
+        }
+        /// <summary>
+        /// The type of the values of the argument.
         /// </summary>
         public Type ValueType { get; }
 
         // Internal properties.
+        /// <summary>
+        /// The values the argument can take, as the help lists them, or null when it can take any value of its
+        /// type. Only an argument with values of an enum type lists them: the names of the enum.
+        /// </summary>
+        internal virtual IReadOnlyList<string>? AllowedValues => null;
         /// <summary>
         /// The file declaring the argument.
         /// </summary>
@@ -103,7 +133,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// The error for a value of the argument that can't be converted, a mistake of the user.
         /// </summary>
         private protected ArgumentException NotConvertible(string value, string commandPathNames) =>
-            new($"{commandPathNames}: '{value}' is not a valid {ValueType.Name.ToLowerInvariant()} for {Name}.");
+            new($"{commandPathNames}: '{value}' is not valid for {Name} {ValueName}.");
 
         // Helpers.
         /// <summary>

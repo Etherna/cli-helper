@@ -671,7 +671,7 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData(new[] { "resource", "fund", "-p", "-k" }, "root resource fund: -k requires 1 args: string.")]
         [InlineData(new[] { "-i", "resource", "fund", "-i", "-p", "RES_ID" }, "root resource fund: option -i is duplicate.")]
         [InlineData(new[] { "-i", "resource", "fund", "--ignore-update", "-p", "RES_ID" }, "root resource fund: option --ignore-update is duplicate.")]
-        [InlineData(new[] { "--retries", "x", "resource", "fund", "-p", "RES_ID" }, "root: 'x' is not a valid int32 for --retries.")]
+        [InlineData(new[] { "--retries", "x", "resource", "fund", "-p", "RES_ID" }, "root: 'x' is not valid for --retries int32.")]
         [InlineData(new[] { "resource", "fund", "-k", "my key", "-p", "RES_ID" }, "root resource fund: 'my key' is not an api key.")] //by the conversion of the application
         public async Task RunAsyncRejectsInvalidOptionsBeforeExecutingAnyCommand(string[] args, string expectedMessage)
         {

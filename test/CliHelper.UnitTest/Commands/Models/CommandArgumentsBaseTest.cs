@@ -34,7 +34,7 @@ namespace Etherna.CliHelper.Commands.Models
         //   ├── put       -p/--pin, COPIES int32 (max 5), SOURCE string...
         //   ├── scale     REPLICAS int32 (min 1), [WEIGHT double ...] (range 0 to 1)
         //   ├── numbers   D decimal (max 0.1), F single, H half
-        //   ├── paint     COLOR color, an enum
+        //   ├── paint     COLOR shade, an enum naming its values
         //   ├── delay     DELAY timespan, converted from seconds by the application
         //   ├── twice     NAME, NAME, defined twice
         //   ├── late      [NAME], ID, required after an optional argument
@@ -214,7 +214,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         private sealed class PaintCommandArguments : CommandArgumentsBase
         {
-            public CommandEnumArgument<Color> Color { get; } = new("COLOR", "Color to paint with");
+            public CommandEnumArgument<Color> Color { get; } = new("COLOR", "Color to paint with") { ValueName = "shade" };
         }
 
         [CommandDescription("Put sources")]
@@ -360,6 +360,19 @@ namespace Etherna.CliHelper.Commands.Models
             "Run 'root get -h' or 'root get --help' to print help.",
             "");
 
+        private static readonly string PaintHelp = JoinLines(
+            "root paint",
+            "Paint with a color",
+            "",
+            "Usage:  root paint COLOR",
+            "",
+            "Arguments:",
+            "  COLOR shade    Color to paint with",
+            "                 shade: red, green, blue",
+            "",
+            "Run 'root paint -h' or 'root paint --help' to print help.",
+            "");
+
         private static readonly string PutHelp = JoinLines(
             "root put",
             "Put sources",
@@ -436,6 +449,7 @@ namespace Etherna.CliHelper.Commands.Models
         public static TheoryData<string[], string> HelpArgs => new()
         {
             { ["get"], GetHelp },          //nothing follows the leaf
+            { ["paint", "--help"], PaintHelp },
             { ["put", "--help"], PutHelp },
             { ["scale", "-h"], ScaleHelp },
             { ["remote", "-h"], RemoteHelp } //the arguments as an alternative to the sub commands
@@ -643,17 +657,17 @@ namespace Etherna.CliHelper.Commands.Models
 
         [Theory]
         [InlineData(new[] { "put", "2" }, "root put: SOURCE is required.")]
-        [InlineData(new[] { "put", "-p", "two", "a" }, "root put: 'two' is not a valid int32 for COPIES.")]
-        [InlineData(new[] { "get", "not-a-guid" }, "root get: 'not-a-guid' is not a valid guid for RESOURCE_ID.")]
+        [InlineData(new[] { "put", "-p", "two", "a" }, "root put: 'two' is not valid for COPIES int32.")]
+        [InlineData(new[] { "get", "not-a-guid" }, "root get: 'not-a-guid' is not valid for RESOURCE_ID guid.")]
         [InlineData(new[] { "get", ResourceId, "out", "extra" }, "root get: unexpected argument 'extra'.")]
         [InlineData(new[] { "get", ResourceId, "out", "-p" }, "root get: '-p' is not a valid option.")] //an option among the args
-        [InlineData(new[] { "scale", "2", "0.5", "heavy" }, "root scale: 'heavy' is not a valid double for WEIGHT.")]
-        [InlineData(new[] { "scale", "2", "1,5" }, "root scale: '1,5' is not a valid double for WEIGHT.")] //no group separators: not 15
-        [InlineData(new[] { "numbers", "1,5", "1", "1" }, "root numbers: '1,5' is not a valid decimal for D.")]
-        [InlineData(new[] { "numbers", "1", "1,5", "1" }, "root numbers: '1,5' is not a valid single for F.")]
-        [InlineData(new[] { "numbers", "1", "1", "1,5" }, "root numbers: '1,5' is not a valid half for H.")]
-        [InlineData(new[] { "paint", "7" }, "root paint: '7' is not a valid color for COLOR.")]          //a number the enum doesn't define
-        [InlineData(new[] { "paint", "purple" }, "root paint: 'purple' is not a valid color for COLOR.")]
+        [InlineData(new[] { "scale", "2", "0.5", "heavy" }, "root scale: 'heavy' is not valid for WEIGHT double.")]
+        [InlineData(new[] { "scale", "2", "1,5" }, "root scale: '1,5' is not valid for WEIGHT double.")] //no group separators: not 15
+        [InlineData(new[] { "numbers", "1,5", "1", "1" }, "root numbers: '1,5' is not valid for D decimal.")]
+        [InlineData(new[] { "numbers", "1", "1,5", "1" }, "root numbers: '1,5' is not valid for F single.")]
+        [InlineData(new[] { "numbers", "1", "1", "1,5" }, "root numbers: '1,5' is not valid for H half.")]
+        [InlineData(new[] { "paint", "7" }, "root paint: '7' is not valid for COLOR shade.")]          //a number the enum doesn't define
+        [InlineData(new[] { "paint", "purple" }, "root paint: 'purple' is not valid for COLOR shade.")]
         [InlineData(new[] { "delay", "soon" }, "root delay: 'soon' is not a number of seconds.")]         //by the conversion of the application
         public async Task RunAsyncRejectsInvalidArgumentsBeforeExecutingTheCommand(string[] args, string expectedMessage)
         {

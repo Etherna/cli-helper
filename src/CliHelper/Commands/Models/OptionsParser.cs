@@ -14,7 +14,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -146,7 +145,7 @@ namespace Etherna.CliHelper.Commands.Models
             var requiredArgsCount = option.RequiredArgTypes.Count();
             var followingArgsCount = attachedArg is null ? requiredArgsCount : requiredArgsCount - 1;
             if (args.Length - followingArgsIndex < followingArgsCount)
-                throw new ArgumentException($"{errorPrefix}{optName} requires {requiredArgsCount} args: {string.Join(" ", option.RequiredArgTypes.Select(t => t.Name.ToLower(CultureInfo.InvariantCulture)))}.");
+                throw new ArgumentException($"{errorPrefix}{optName} requires {requiredArgsCount} args: {string.Join(" ", option.ArgNames)}.");
             
             // Exec option code.
             var followingArgs = args[followingArgsIndex..(followingArgsIndex + followingArgsCount)];

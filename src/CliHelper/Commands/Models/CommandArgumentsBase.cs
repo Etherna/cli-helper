@@ -16,7 +16,6 @@ using Etherna.CliHelper.Commands.Models.ArgumentRequirements;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -62,7 +61,8 @@ namespace Etherna.CliHelper.Commands.Models
         // Protected methods.
         /// <summary>
         /// Append the help of the arguments to the help of their command, after its sub commands and before its
-        /// options: every argument with its type and its description.
+        /// options: every argument with the name of its values (<see cref="CommandArgument.ValueName"/>) and its
+        /// description, followed for values of an enum type by a line listing them.
         /// </summary>
         /// <param name="help">The builder of the help</param>
         protected internal virtual void AppendHelp(HelpBuilder help)
@@ -74,7 +74,7 @@ namespace Etherna.CliHelper.Commands.Models
                 return;
 
             var argumentLabels = arguments
-                .Select(a => $"{a.Name} {a.ValueType.Name.ToLower(CultureInfo.InvariantCulture)}")
+                .Select(a => $"{a.Name} {a.ValueName}")
                 .ToArray();
 
             help.AppendHeader("Arguments:").AppendLine();
@@ -84,6 +84,11 @@ namespace Etherna.CliHelper.Commands.Models
                 help.Append("  " + argumentLabels[i]);
                 help.Append(new string(' ', descriptionShift - argumentLabels[i].Length));
                 help.AppendLine(arguments[i].Description);
+
+                //the values of an enum argument, on a line of their own, in the column of the descriptions
+                if (arguments[i].AllowedValues is { } allowedValues)
+                    help.Append(new string(' ', 2 + descriptionShift))
+                        .AppendLine($"{arguments[i].ValueName}: {string.Join(", ", allowedValues)}");
             }
             help.AppendLine();
         }
