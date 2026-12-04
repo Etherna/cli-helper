@@ -49,5 +49,32 @@ namespace Etherna.CliHelper.Commands.Models
             // Action and assert.
             Assert.Throws<ArgumentException>(() => new CommandArgument<string>(name, "Description"));
         }
+
+        [Theory]
+        [InlineData("x")]
+        [InlineData("reference")]
+        [InlineData("file-path")]
+        [InlineData("h264")]
+        public void ValueNameAcceptsLowercaseNames(string valueName)
+        {
+            // Action.
+            var argument = new CommandArgument<string>("NAME", "Description") { ValueName = valueName };
+
+            // Assert.
+            Assert.Equal(valueName, argument.ValueName);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("Reference")]
+        [InlineData("1st")]
+        [InlineData("-path")]
+        [InlineData("file_path")]
+        [InlineData("file path")]
+        public void ValueNameRejectsInvalidNames(string valueName)
+        {
+            // Action and assert.
+            Assert.Throws<ArgumentException>(() => new CommandArgument<string>("NAME", "Description") { ValueName = valueName });
+        }
     }
 }

@@ -71,6 +71,18 @@ namespace Etherna.CliHelper.Commands.Models
             public CommandOption? Missing { get; }
         }
 
+        // Options naming their args, beside an enum option keeping the name of its type.
+        private sealed class NamedOptions : CommandOptionsBase
+        {
+            public CommandEnumOption<Severity> Level { get; } = new("-l", "--level", "Level of the alerts") { ArgNames = ["level"] };
+            public CommandOption<int, int> Range { get; } = new("-r", "--range", "Range of the values") { ArgNames = ["min", "max"] };
+            public CommandConvertedOption<TimeSpan> Ttl { get; } = new(null, "--ttl", "Days to live", ParseDays) { ArgNames = ["days"] };
+            public CommandEnumOption<Severity> Notify { get; } = new(null, "--notify", "Severity to notify");
+
+            private static TimeSpan ParseDays(string arg) =>
+                TimeSpan.FromDays(int.Parse(arg, CultureInfo.InvariantCulture));
+        }
+
         // One option per value requirement.
         private sealed class NumberOptions : CommandOptionsBase
         {
@@ -156,6 +168,32 @@ namespace Etherna.CliHelper.Commands.Models
         private const string SomeGuid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
 
         // Tests.
+        [Fact]
+        public void AppendHelpNamesTheArgsAndListsTheValuesOfAnEnumArg()
+        {
+            // Setup.
+            var options = new NamedOptions();
+            var help = new HelpBuilder();
+
+            // Action.
+            options.AppendHelp(help, "Options:");
+
+            // Assert.
+            Assert.Equal(
+                string.Join(
+                    Environment.NewLine,
+                    "Options:",
+                    "  -l, --level level        Level of the alerts",
+                    "                           level: low, medium, high",
+                    "  -r, --range min max      Range of the values",
+                    "      --ttl days           Days to live",
+                    "      --notify severity    Severity to notify",
+                    "                           severity: low, medium, high",
+                    "",
+                    ""),
+                help.ToString());
+        }
+
         [Fact]
         public void DefinitionsAreInTheOrderOfTheirDeclarations()
         {
@@ -261,6 +299,20 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
+        [InlineData(new[] { "--level", "urgent" }, "'urgent' is not valid for --level level.")]
+        [InlineData(new[] { "--range", "1" }, "--range requires 2 args: min max.")]
+        [InlineData(new[] { "--range", "1", "x" }, "'x' is not valid for --range max.")] //the name of the second arg
+        public void ParseArgsNamesTheArgsInItsErrors(string[] args, string expectedMessage)
+        {
+            // Setup.
+            var options = new NamedOptions();
+
+            // Action and assert.
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Theory]
         [InlineData(new[] { "-ab" }, 1, true, true, false, null)]
         [InlineData(new[] { "-ba", "commandArg" }, 1, true, true, false, null)]
         [InlineData(new[] { "-gab", "commandArg" }, 1, true, true, true, null)]
@@ -320,14 +372,14 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "--one", "x" }, "'x' is not a valid int32 for --one.")]
-        [InlineData(new[] { "-ox" }, "'x' is not a valid int32 for -o.")]                     //attached arg
-        [InlineData(new[] { "--two", "a", "1,5" }, "'1,5' is not a valid double for --two.")]  //no group separators: not 15
-        [InlineData(new[] { "--five", "5", "c", "2.5", "not-a-guid", "01:30:00" }, "'not-a-guid' is not a valid guid for --five.")]
+        [InlineData(new[] { "--one", "x" }, "'x' is not valid for --one int32.")]
+        [InlineData(new[] { "-ox" }, "'x' is not valid for -o int32.")]                     //attached arg
+        [InlineData(new[] { "--two", "a", "1,5" }, "'1,5' is not valid for --two double.")]  //no group separators: not 15
+        [InlineData(new[] { "--five", "5", "c", "2.5", "not-a-guid", "01:30:00" }, "'not-a-guid' is not valid for --five guid.")]
         [InlineData(new[] { "--five", "5" }, "--five requires 5 args: int32 string double guid timespan.")]
-        [InlineData(new[] { "--level", "3" }, "'3' is not a valid severity for --level.")]                     //a number the enum doesn't define
-        [InlineData(new[] { "--level", "Low, Medium" }, "'Low, Medium' is not a valid severity for --level.")] //a combination of values
-        [InlineData(new[] { "--level", "urgent" }, "'urgent' is not a valid severity for --level.")]
+        [InlineData(new[] { "--level", "3" }, "'3' is not valid for --level severity.")]                     //a number the enum doesn't define
+        [InlineData(new[] { "--level", "Low, Medium" }, "'Low, Medium' is not valid for --level severity.")] //a combination of values
+        [InlineData(new[] { "--level", "urgent" }, "'urgent' is not valid for --level severity.")]
         [InlineData(new[] { "--ttl", "soon" }, "'soon' is not a number of days.")]                            //by the conversion of the application
         public void ParseArgsRejectsOptionArgsMissingOrNotConvertible(string[] args, string expectedMessage)
         {

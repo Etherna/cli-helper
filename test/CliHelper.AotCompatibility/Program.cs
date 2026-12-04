@@ -83,7 +83,7 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(exception.Message, "TIMES has min value 1.");
 
             (_, exception) = await RunAsync("tools", "repeat", "two", "hi").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root tools repeat: 'two' is not a valid int32 for TIMES." })
+            if (exception is not ArgumentException { Message: "root tools repeat: 'two' is not valid for TIMES int32." })
                 throw new InvalidOperationException("An argument not convertible was accepted.", exception);
 
             return "rejected an argument violating its requirement, and one not convertible";
@@ -136,7 +136,7 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
 
             (_, exception) = await RunAsync("greet", "--name", "aot", "--style", "9").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root greet: '9' is not a valid greetstyle for --style." })
+            if (exception is not ArgumentException { Message: "root greet: '9' is not valid for --style greetstyle." })
                 throw new InvalidOperationException("An enum option arg not defined was accepted.", exception);
 
             return "converted an enum option arg by its name, and rejected a number not defined";
@@ -191,7 +191,7 @@ namespace Etherna.CliHelper.AotCompatibility
         private static async Task<string> VerifyOptionErrorsAsync()
         {
             var (_, exception) = await RunAsync("greet", "--name", "aot", "--times", "two").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root greet: 'two' is not a valid int32 for --times." })
+            if (exception is not ArgumentException { Message: "root greet: 'two' is not valid for --times int32." })
                 throw new InvalidOperationException("An option arg not convertible was accepted.", exception);
 
             return "rejected an option arg not convertible";
@@ -231,10 +231,11 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(io.Output, "    --times int32");
             if (io.Output.IndexOf("--times", StringComparison.Ordinal) > io.Output.IndexOf("--style", StringComparison.Ordinal))
                 throw new InvalidOperationException($"Options not in the order of their declarations:{Environment.NewLine}{io.Output}");
+            Require(io.Output, "greetstyle: plain, loud"); //the names of the enum, read from its metadata
             Require(io.Output, "--name is required.");
             Require(io.Output, "--times has min value 1.");
 
-            return "printed options help, in the order of their declarations, with arguments and requirements";
+            return "printed options help, in the order of their declarations, with arguments, enum values and requirements";
         }
 
         private static async Task<string> VerifyParsedCommandLineAsync()

@@ -13,6 +13,8 @@
 // If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -20,7 +22,7 @@ namespace Etherna.CliHelper.Commands.Models
     /// <summary>
     /// The definition of an option of a command requiring an arg of an enum type: one of its names, in any
     /// case, or the number of one of its values. A number the enum doesn't define, or a combination of flags, is
-    /// a mistake of the user.
+    /// a mistake of the user. The help lists the names of the enum, lowercased, under the description.
     /// </summary>
     /// <typeparam name="TEnum">The enum type of the arg</typeparam>
     /// <param name="shortName">The short name, like <c>-n</c>, or null for none</param>
@@ -48,8 +50,15 @@ namespace Etherna.CliHelper.Commands.Models
         CommandOption ICommandOptionArg<TEnum>.CommandOption => this;
         int ICommandOptionArg<TEnum>.Position => 1;
 
+        // Internal properties.
+        /// <summary>
+        /// The names of the enum, lowercased: the parse accepts them in any case.
+        /// </summary>
+        internal override IReadOnlyList<string> AllowedArgValues =>
+            [.. Enum.GetNames<TEnum>().Select(n => n.ToLowerInvariant())];
+
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
-            Value = converter.ConvertEnum<TEnum>(args[0]);
+            Value = converter.ConvertEnum<TEnum>(args[0], ArgNames[0]);
     }
 }

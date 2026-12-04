@@ -20,6 +20,42 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionTest
     {
         // Tests.
+        [Theory]
+        [InlineData("x")]
+        [InlineData("count")]
+        [InlineData("file-path")]
+        [InlineData("h264")]
+        public void ArgNamesAcceptsLowercaseNames(string argName)
+        {
+            // Action.
+            var option = new CommandOption<int>(null, "--times", "Times") { ArgNames = [argName] };
+
+            // Assert.
+            Assert.Equal([argName], option.ArgNames);
+        }
+
+        [Fact]
+        public void ArgNamesRejectsANameCountOtherThanTheArgs()
+        {
+            // Action and assert.
+            var exception = Assert.Throws<ArgumentException>(
+                () => new CommandOption<int, int>(null, "--range", "Range") { ArgNames = ["min"] });
+            Assert.Equal("Option --range requires 2 args, not 1 arg names", exception.Message);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("Count")]
+        [InlineData("1st")]
+        [InlineData("-count")]
+        [InlineData("file_path")]
+        [InlineData("file path")]
+        public void ArgNamesRejectsInvalidNames(string argName)
+        {
+            // Action and assert.
+            Assert.Throws<ArgumentException>(() => new CommandOption<int>(null, "--times", "Times") { ArgNames = [argName] });
+        }
+
         // A dash followed by a digit is a value, like the negative number -3.
         [Fact]
         public void ConstructorRejectsADigitAsShortName()

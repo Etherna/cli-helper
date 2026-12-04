@@ -29,21 +29,25 @@ namespace Etherna.CliHelper.Commands.Models
         string errorPrefix)
     {
         // Methods.
+        /// <param name="arg">The arg to convert</param>
+        /// <param name="argName">The name of the arg, as the help shows it</param>
         /// <exception cref="ArgumentException">The arg can't be converted. The message is meant for the
         /// user</exception>
-        public TArg Convert<TArg>(string arg)
+        public TArg Convert<TArg>(string arg, string argName)
             where TArg : IParsable<TArg> =>
             ValueConverter.TryConvert<TArg>(arg, out var convertedArg)
                 ? convertedArg
-                : throw NotConvertible(arg, typeof(TArg));
+                : throw NotConvertible(arg, argName);
 
+        /// <param name="arg">The arg to convert</param>
+        /// <param name="argName">The name of the arg, as the help shows it</param>
         /// <exception cref="ArgumentException">The arg can't be converted. The message is meant for the
         /// user</exception>
-        public TEnum ConvertEnum<TEnum>(string arg)
+        public TEnum ConvertEnum<TEnum>(string arg, string argName)
             where TEnum : struct, Enum =>
             ValueConverter.TryConvertEnum<TEnum>(arg, out var convertedArg)
                 ? convertedArg
-                : throw NotConvertible(arg, typeof(TEnum));
+                : throw NotConvertible(arg, argName);
 
         /// <summary>
         /// Convert an arg with a conversion of the application, which reports the arg it can't convert.
@@ -63,7 +67,7 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         // Helpers.
-        private ArgumentException NotConvertible(string arg, Type argType) =>
-            new($"{errorPrefix}'{arg}' is not a valid {argType.Name.ToLowerInvariant()} for {optName}.");
+        private ArgumentException NotConvertible(string arg, string argName) =>
+            new($"{errorPrefix}'{arg}' is not valid for {optName} {argName}.");
     }
 }

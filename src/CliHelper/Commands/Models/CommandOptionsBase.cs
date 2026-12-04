@@ -16,7 +16,6 @@ using Etherna.CliHelper.Commands.Models.OptionRequirements;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Linq;
 
 namespace Etherna.CliHelper.Commands.Models
@@ -86,7 +85,9 @@ namespace Etherna.CliHelper.Commands.Models
         // Protected methods.
         /// <summary>
         /// Append the help of the options to the help of a command, the one declaring them or one below it: a
-        /// header, then every option with its names, the types of the args it requires and its description.
+        /// header, then every option with its names, the names of the args it requires
+        /// (<see cref="CommandOption.ArgNames"/>) and its description, followed for an arg of an enum type by a
+        /// line listing its values.
         /// </summary>
         /// <param name="help">The builder of the help</param>
         /// <param name="header">The header introducing the options, naming their command in the help of a
@@ -101,7 +102,7 @@ namespace Etherna.CliHelper.Commands.Models
                 return;
 
             help.AppendHeader(header).AppendLine();
-            var descriptionShift = options.Max(o => o.LongName.Length + o.RequiredArgTypes.Sum(t => t.Name.Length + 1)) + 4;
+            var descriptionShift = options.Max(o => o.LongName.Length + o.ArgNames.Sum(n => n.Length + 1)) + 4;
             foreach (var option in options)
             {
                 help.Append("  ");
@@ -111,13 +112,18 @@ namespace Etherna.CliHelper.Commands.Models
                     help.AppendName(option.ShortName).Append(", ");
                 help.AppendName(option.LongName);
                 var strLen = option.LongName.Length;
-                foreach (var reqArgType in option.RequiredArgTypes)
+                foreach (var argName in option.ArgNames)
                 {
-                    help.Append(" " + reqArgType.Name.ToLower(CultureInfo.InvariantCulture));
-                    strLen += reqArgType.Name.Length + 1;
+                    help.Append(" " + argName);
+                    strLen += argName.Length + 1;
                 }
                 help.Append(new string(' ', descriptionShift - strLen));
                 help.AppendLine(option.Description);
+
+                //the values of an enum arg, on a line of their own, in the column of the descriptions
+                if (option.AllowedArgValues is { } allowedArgValues)
+                    help.Append(new string(' ', 6 + descriptionShift))
+                        .AppendLine($"{option.ArgNames[0]}: {string.Join(", ", allowedArgValues)}");
             }
             help.AppendLine();
         }

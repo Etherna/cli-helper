@@ -181,7 +181,7 @@ Every option has an optional short name, a long name and a description:
 
 - a `CommandOption` is a flag, requiring no args: `IsFound` says whether the args give it, like it does
   for every option;
-- a `CommandOption<T>` requires an arg, converted to `T`, shown in the help, and kept in `Value`, which is
+- a `CommandOption<T>` requires an arg, converted to `T`, and kept in `Value`, which is
   the `defaultValue` when the option is not found. Up to five args, `CommandOption<T1, T2>` and so on, are
   kept as a tuple. `T` is any type implementing `IParsable<T>`, converted like the arguments below, with
   the invariant culture;
@@ -190,6 +190,12 @@ Every option has an optional short name, a long name and a description:
 - a `CommandConvertedOption<T>` requires an arg that the application converts with a function: for a type
   with no `IParsable<T>` implementation, or a conversion of its own.
 
+The help and the errors name an arg by its type, like `--times int32`, unless the option names it: with
+`{ ArgNames = ["count"] }` after its `new(...)`, the help shows `--times count`, and the error
+`'two' is not valid for --times count.`. An option requiring more args names each one,
+`{ ArgNames = ["min", "max"] }`. The names are lowercase letters, digits and dashes. Under an option of an
+enum type the help lists the names of the enum, lowercased, like `level: low, medium, high`.
+
 A short name is a dash and a letter, a long name two dashes and letters, digits or dashes. The options of a
 command go anywhere after it in the args, among and after its arguments too: `tool clock later 3 -p work`
 uses the `work` profile. `--` ends the options, and every arg after it is an argument, whatever it starts
@@ -197,7 +203,7 @@ with, like a file name starting with a dash. A dash alone and a dash followed by
 number `-3`, are arguments, not options.
 
 An arg that can't be converted throws `ArgumentException`, like
-`tool greet: 'two' is not a valid int32 for --times.`. The function of a `CommandConvertedOption<T>` throws
+`tool greet: 'two' is not valid for --times int32.`. The function of a `CommandConvertedOption<T>` throws
 `ArgumentException` itself for a value it can't convert: it reaches the user like the errors of the library,
 its message after the commands path, while the args are parsed and before any command runs. An option
 property creating a new option on every read, or two options declared on the same line, which leaves their
@@ -282,7 +288,9 @@ converted to `T` with the invariant culture, and numbers without group separator
 `CommandEnumOption<TEnum>`, and a `CommandConvertedArgument<T>` values that the application converts, like
 `CommandConvertedOption<T>`. `isOptional` lets an argument be omitted (`[NAME]` in the usage, `Value`
 being then its `defaultValue`), only after the required ones, and `isVariadic` lets the last argument take
-all the remaining args (`NAME [NAME ...]`), kept in `Values`.
+all the remaining args (`NAME [NAME ...]`), kept in `Values`. The help and the errors name the values of an
+argument by their type, like `HOURS int32`, unless it names them like the options do, with
+`{ ValueName = "hours" }`, and the help lists the names of an enum under its description.
 
 A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are
 verified on every value, before any command runs: `MinValueArgumentRequirement<T>`,
@@ -513,7 +521,7 @@ tool greet: invalid options:
   --name is required.
   --times has value in range [1, 10].
 $ tool greet -n Ada --times two
-tool greet: 'two' is not a valid int32 for --times.
+tool greet: 'two' is not valid for --times int32.
 $ tool clock tomorrow
 tool clock: 'tomorrow' is not a valid command.
 ```
