@@ -25,8 +25,8 @@ namespace Etherna.CliHelper
     public static class ServiceCollectionExtensions
     {
         /// <summary>
-        /// Register the command manager, with the io service the commands read and write through, and the colors
-        /// of the help. The commands are added on the returned configuration.
+        /// Register the command manager, with the io service the commands read and write through and its options,
+        /// and the colors of the help. The commands are added on the returned configuration.
         /// The io service is a singleton: the commands and every service receiving it from the container write
         /// through the same instance, so a line written by one ends the progress another one left open. An
         /// instance created outside the container doesn't know about it.
@@ -35,17 +35,21 @@ namespace Etherna.CliHelper
         /// <param name="services">The service collection</param>
         /// <param name="helpColors">The colors of the help: <see cref="HelpColors.Default"/> when null, and
         /// <see cref="HelpColors.None"/> for none</param>
+        /// <param name="ioServiceOptions">The options of the io service, registered for its constructor to
+        /// receive: the defaults of <see cref="IoServiceOptions"/> when null</param>
         /// <returns>The configuration to add the root commands on</returns>
         public static ICommandManagerConfiguration AddCliHelper<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]TIoService>(
             this IServiceCollection services,
-            HelpColors? helpColors = null)
+            HelpColors? helpColors = null,
+            IoServiceOptions? ioServiceOptions = null)
             where TIoService : class, IIoService
         {
             var config = new CommandManagerConfiguration(services);
 
             // Add singleton services.
             services.AddSingleton<IIoService, TIoService>();
+            services.AddSingleton(ioServiceOptions ?? new IoServiceOptions());
             services.AddSingleton<ICommandManager>(
                 sp =>
                 {

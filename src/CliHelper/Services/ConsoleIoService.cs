@@ -37,6 +37,10 @@ namespace Etherna.CliHelper.Services
     /// progress is a line, so a log keeps them all. The open progress line and the lock serializing the writes
     /// are of the instance: the container of <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/>
     /// holds a single one.
+    /// A write that doesn't say whether it starts with the time stamp follows
+    /// <see cref="IoServiceOptions.IsTimeStampAdded"/>, stamping a value that starts a line of its stream, the
+    /// standard output or the standard error, and not one continuing the line an earlier write on that stream left
+    /// open. A progress is a line of its own: it ends the line an earlier write left open.
     /// </summary>
     public class ConsoleIoService : IIoService
     {
@@ -76,8 +80,11 @@ namespace Etherna.CliHelper.Services
         ];
 
         private readonly Func<int> getWindowWidth;
+        private bool isErrorLineOpen; //whether the last write on the standard error left its line open
+        private bool isOutputLineOpen; //whether the last write on the standard output left its line open, a progress apart
         private readonly bool isOutputRedirected;
         private static readonly TimeSpan keyPollInterval = TimeSpan.FromMilliseconds(50);
+        private readonly IoServiceOptions options;
         private int? progressLength; //the length of the progress line open on the terminal, null with none open
 
         // A progress can be written by a task in the background while the run writes its lines: the writes are
@@ -86,21 +93,37 @@ namespace Etherna.CliHelper.Services
 
         // Constructors.
         /// <summary>
-        /// Create the io service on the system console.
+        /// Create the io service on the system console, with the default options: a write starts with the time
+        /// stamp only when it asks for it.
         /// </summary>
         public ConsoleIoService()
-            : this(Console.IsOutputRedirected, () => Console.WindowWidth)
+            : this(new IoServiceOptions())
         { }
 
         /// <summary>
-        /// Create the io service on the system console, with the terminal it writes the progress on.
+        /// Create the io service on the system console, with its options. The container of
+        /// <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/> creates it with this constructor,
+        /// giving it the options registered there.
         /// </summary>
+        /// <param name="options">The options of the io service</param>
+        public ConsoleIoService(IoServiceOptions options)
+            : this(options, Console.IsOutputRedirected, () => Console.WindowWidth)
+        { }
+
+        /// <summary>
+        /// Create the io service on the system console, with its options and the terminal it writes the progress
+        /// on.
+        /// </summary>
+        /// <param name="options">The options of the io service</param>
         /// <param name="isOutputRedirected">Whether the standard output is redirected</param>
         /// <param name="getWindowWidth">Reads the width of the terminal, in columns</param>
-        internal ConsoleIoService(bool isOutputRedirected, Func<int> getWindowWidth)
+        internal ConsoleIoService(IoServiceOptions options, bool isOutputRedirected, Func<int> getWindowWidth)
         {
+            ArgumentNullException.ThrowIfNull(options);
+
             this.getWindowWidth = getWindowWidth;
             this.isOutputRedirected = isOutputRedirected;
+            this.options = options;
         }
 
         // Events.
@@ -133,21 +156,16 @@ namespace Etherna.CliHelper.Services
         public string? ReadLine() => Console.ReadLine();
 
         /// <inheritdoc />
-        public void Write(string? value)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.Write(value);
-            }
-        }
+        public void Write(string? value) =>
+            WriteOnStream(false, value, null, null, false);
 
         /// <inheritdoc />
-        public void Write(string? value, bool addTimeStamp) => Write(addTimeStamp ? AddTimeStamp(value) : value);
+        public void Write(string? value, bool addTimeStamp) =>
+            WriteOnStream(false, value, addTimeStamp, null, false);
 
         /// <summary>
         /// Write a value to the standard output in a color, as the terminal can show it: see
-        /// <see cref="ConsoleIoService"/>.
+        /// <see cref="ConsoleIoService"/>. It is never stamped.
         /// </summary>
         /// <param name="value">The value to write</param>
         /// <param name="foregroundColor">The color of the value. Its alpha is ignored</param>
@@ -177,44 +195,29 @@ namespace Etherna.CliHelper.Services
                         Console.Write(value);
                         break;
                 }
+                isOutputLineOpen = IsLineLeftOpen(value, isOutputLineOpen);
             }
         }
 
         /// <inheritdoc />
-        public void WriteError(string value)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.ForegroundColor = ErrorForegroundColor;
-                Console.Error.Write(value);
-                Console.ResetColor();
-            }
-        }
+        public void WriteError(string value) =>
+            WriteOnStream(true, value, null, ErrorForegroundColor, false);
 
         /// <inheritdoc />
         public void WriteError(string value, bool addTimeStamp) =>
-            WriteError(addTimeStamp ? AddTimeStamp(value) : value);
+            WriteOnStream(true, value, addTimeStamp, ErrorForegroundColor, false);
 
         /// <inheritdoc />
-        public void WriteErrorLine(string value)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.ForegroundColor = ErrorForegroundColor;
-                Console.Error.WriteLine(value);
-                Console.ResetColor();
-            }
-        }
+        public void WriteErrorLine(string value) =>
+            WriteOnStream(true, value, null, ErrorForegroundColor, true);
 
         /// <inheritdoc />
         public void WriteErrorLine(string value, bool addTimeStamp) =>
-            WriteErrorLine(addTimeStamp ? AddTimeStamp(value) : value);
+            WriteOnStream(true, value, addTimeStamp, ErrorForegroundColor, true);
 
         /// <summary>
         /// Write an exception explaining the error just written, as its type and its message
-        /// (<c>InvalidOperationException: message</c>), on the standard error, uncolored.
+        /// (<c>InvalidOperationException: message</c>), on the standard error, uncolored. It is never stamped.
         /// </summary>
         /// <param name="exception">The exception to write</param>
         public void WriteException(Exception exception)
@@ -225,37 +228,51 @@ namespace Etherna.CliHelper.Services
             {
                 CloseProgress();
                 Console.Error.WriteLine($"{exception.GetType().Name}: {exception.Message}");
+                isErrorLineOpen = false;
             }
         }
 
         /// <inheritdoc />
-        public void WriteLine(string? value = null)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.WriteLine(value);
-            }
-        }
+        public void WriteLine(string? value = null) =>
+            WriteOnStream(false, value, null, null, true);
 
         /// <inheritdoc />
         public void WriteLine(string? value, bool addTimeStamp) =>
-            WriteLine(addTimeStamp ? AddTimeStamp(value) : value);
+            WriteOnStream(false, value, addTimeStamp, null, true);
 
         /// <summary>
         /// Write the progress of a long task. On a terminal it replaces the progress written before on the same
         /// line, which it takes from its start: it is cut to the width of the terminal, since a line wrapping on
         /// more rows can't be rewritten, and spaces cover what the previous progress leaves. The next write of
         /// any kind ends the line, leaving the last progress on it. On a redirected output each progress is
-        /// written as a line.
+        /// written as a line. A progress is a line of its own: the line an earlier write left open is ended
+        /// first, and it starts with the time stamp when the io service adds it by default.
         /// </summary>
         /// <param name="value">The progress to write, on a single line</param>
-        public void WriteProgress(string value)
+        public void WriteProgress(string value) =>
+            WriteProgress(value, options.IsTimeStampAdded && !string.IsNullOrEmpty(value));
+
+        /// <summary>
+        /// Write the progress of a long task, starting with the time stamp when asked: see
+        /// <see cref="WriteProgress(string)"/>.
+        /// </summary>
+        /// <param name="value">The progress to write, on a single line</param>
+        /// <param name="addTimeStamp">Whether the progress starts with the time stamp</param>
+        public void WriteProgress(string value, bool addTimeStamp)
         {
             ArgumentNullException.ThrowIfNull(value);
 
             lock (writeLock)
             {
+                if (isOutputLineOpen)
+                {
+                    Console.WriteLine();
+                    isOutputLineOpen = false;
+                }
+
+                if (addTimeStamp)
+                    value = AddTimeStamp(value);
+
                 if (isOutputRedirected)
                 {
                     Console.WriteLine(value);
@@ -270,24 +287,13 @@ namespace Etherna.CliHelper.Services
             }
         }
 
-        /// <inheritdoc />
-        public void WriteProgress(string value, bool addTimeStamp) =>
-            WriteProgress(addTimeStamp ? AddTimeStamp(value) : value);
-
         /// <summary>
-        /// Write a success to the standard output, in dark green while the output isn't redirected.
+        /// Write a success to the standard output, in dark green while the output isn't redirected, starting with
+        /// the time stamp as the io service does by default: see <see cref="ConsoleIoService"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
-        public void WriteSuccess(string value)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.ForegroundColor = SuccessForegroundColor;
-                Console.Write(value);
-                Console.ResetColor();
-            }
-        }
+        public void WriteSuccess(string value) =>
+            WriteOnStream(false, value, null, SuccessForegroundColor, false);
 
         /// <summary>
         /// Write a success to the standard output, in dark green while the output isn't redirected, starting with
@@ -296,23 +302,16 @@ namespace Etherna.CliHelper.Services
         /// <param name="value">The success to write</param>
         /// <param name="addTimeStamp">Whether the success starts with the time stamp</param>
         public void WriteSuccess(string value, bool addTimeStamp) =>
-            WriteSuccess(addTimeStamp ? AddTimeStamp(value) : value);
+            WriteOnStream(false, value, addTimeStamp, SuccessForegroundColor, false);
 
         /// <summary>
         /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
-        /// line terminator.
+        /// line terminator, and starting with the time stamp as the io service does by default: see
+        /// <see cref="ConsoleIoService"/>.
         /// </summary>
         /// <param name="value">The success to write</param>
-        public void WriteSuccessLine(string value)
-        {
-            lock (writeLock)
-            {
-                CloseProgress();
-                Console.ForegroundColor = SuccessForegroundColor;
-                Console.WriteLine(value);
-                Console.ResetColor();
-            }
-        }
+        public void WriteSuccessLine(string value) =>
+            WriteOnStream(false, value, null, SuccessForegroundColor, true);
 
         /// <summary>
         /// Write a success to the standard output, in dark green while the output isn't redirected, followed by a
@@ -322,7 +321,7 @@ namespace Etherna.CliHelper.Services
         /// <param name="value">The success to write</param>
         /// <param name="addTimeStamp">Whether the line starts with the time stamp</param>
         public void WriteSuccessLine(string value, bool addTimeStamp) =>
-            WriteSuccessLine(addTimeStamp ? AddTimeStamp(value) : value);
+            WriteOnStream(false, value, addTimeStamp, SuccessForegroundColor, true);
 
         // Helpers.
         /// <summary>
@@ -436,5 +435,52 @@ namespace Etherna.CliHelper.Services
             (color.R - otherColor.R) * (color.R - otherColor.R) +
             (color.G - otherColor.G) * (color.G - otherColor.G) +
             (color.B - otherColor.B) * (color.B - otherColor.B);
+
+        /// <summary>
+        /// Whether a line is left open after writing a value without a line terminator: a value ending with one
+        /// closes it, and an empty one leaves it as it was.
+        /// </summary>
+        private static bool IsLineLeftOpen(string? value, bool wasLineOpen) =>
+            string.IsNullOrEmpty(value) ? wasLineOpen : !value.EndsWith('\n');
+
+        /// <summary>
+        /// Write a value on the standard output or error, ending the progress line first. With no time stamp asked
+        /// or refused, the value starts with it when the io service adds it by default, it has something to write,
+        /// and its stream has no line left open by an earlier write. Called for every write but the progress, the
+        /// colored one and the exception.
+        /// </summary>
+        /// <param name="isError">Whether the value is written on the standard error</param>
+        /// <param name="value">The value to write</param>
+        /// <param name="addTimeStamp">Whether the value starts with the time stamp, null to follow the default</param>
+        /// <param name="foregroundColor">The color of the value, null for the color of the terminal</param>
+        /// <param name="isLineEnded">Whether the value is followed by a line terminator</param>
+        private void WriteOnStream(
+            bool isError,
+            string? value,
+            bool? addTimeStamp,
+            ConsoleColor? foregroundColor,
+            bool isLineEnded)
+        {
+            lock (writeLock)
+            {
+                CloseProgress();
+
+                ref var isLineOpen = ref isError ? ref isErrorLineOpen : ref isOutputLineOpen;
+                if (addTimeStamp ?? (options.IsTimeStampAdded && !isLineOpen && !string.IsNullOrEmpty(value)))
+                    value = AddTimeStamp(value);
+
+                var writer = isError ? Console.Error : Console.Out;
+                if (foregroundColor is not null)
+                    Console.ForegroundColor = foregroundColor.Value;
+                if (isLineEnded)
+                    writer.WriteLine(value);
+                else
+                    writer.Write(value);
+                if (foregroundColor is not null)
+                    Console.ResetColor();
+
+                isLineOpen = !isLineEnded && IsLineLeftOpen(value, isLineOpen);
+            }
+        }
     }
 }

@@ -12,6 +12,8 @@
 // You should have received a copy of the GNU Lesser General Public License along with Cli Helper.
 // If not, see <https://www.gnu.org/licenses/>.
 
+using Etherna.CliHelper.Commands.Models;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -20,6 +22,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace Etherna.CliHelper.Services
@@ -29,6 +32,10 @@ namespace Etherna.CliHelper.Services
     [CollectionDefinition(nameof(ConsoleIoServiceTest), DisableParallelization = true)]
     public sealed partial class ConsoleIoServiceTest : IDisposable
     {
+        // Internal classes.
+        [CommandDescription("A sample command line tool")]
+        private sealed class ToolCommand : CommandBase;
+
         // Fields.
         private readonly StringWriter error = new();
         private readonly TextWriter originalError = Console.Error;
@@ -43,6 +50,17 @@ namespace Etherna.CliHelper.Services
         }
 
         // Data.
+        public static TheoryData<Action<ConsoleIoService>, string, string> DefaultTimeStampedWritesAndTheirStreams => new()
+        {
+            { io => io.Write("data"), "data", "" },
+            { io => io.WriteLine("data"), "data" + Environment.NewLine, "" },
+            { io => io.WriteProgress("data"), "data" + Environment.NewLine, "" },
+            { io => io.WriteSuccess("data"), "data", "" },
+            { io => io.WriteSuccessLine("data"), "data" + Environment.NewLine, "" },
+            { io => io.WriteError("data"), "", "data" },
+            { io => io.WriteErrorLine("data"), "", "data" + Environment.NewLine }
+        };
+
         public static TheoryData<int, string[], string> ProgressesAndTheirLine => new()
         {
             { 80, ["10%", "100%"], "\r10%\r100%" },
@@ -83,6 +101,23 @@ namespace Etherna.CliHelper.Services
         }
 
         // Tests.
+        [Fact]
+        public async Task AddCliHelperGivesTheIoServiceItsOptions()
+        {
+            // Setup.
+            var services = new ServiceCollection();
+            services.AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true });
+            await using var serviceProvider = services.BuildServiceProvider();
+
+            // Action.
+            serviceProvider.GetRequiredService<IIoService>().WriteLine("data");
+
+            // Assert.
+            var match = TimeStampRegex().Match(output.ToString());
+            Assert.True(match.Success, output.ToString());
+            Assert.Equal("data" + Environment.NewLine, output.ToString()[match.Length..]);
+        }
+
         [Theory]
         [InlineData(false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
         [InlineData(false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
@@ -218,6 +253,38 @@ namespace Etherna.CliHelper.Services
             Assert.False(isKeyRead);
         }
 
+        // The help is written in pieces, the colored ones included, each one starting a line in turn.
+        [Fact]
+        public async Task RunAsyncWritesTheHelpWithoutTheDefaultTimeStamp()
+        {
+            // Setup.
+            var services = new ServiceCollection();
+            services.AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true })
+                .AddCommand<ToolCommand>();
+            await using var serviceProvider = services.BuildServiceProvider();
+
+            // Action.
+            await serviceProvider.GetRequiredService<ToolCommand>().RunAsync(["--help"]);
+
+            // Assert.
+            Assert.Contains("A sample command line tool", output.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotMatch(TimeStampsRegex(), output.ToString());
+        }
+
+        [Fact]
+        public void TimeStampedWritesStampAnOpenLineWhenAsked()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(new(), true, () => 80);
+            ioService.Write("Waiting...");
+
+            // Action.
+            ioService.WriteLine(" done", true);
+
+            // Assert.
+            Assert.Equal("Waiting...[ts]  done" + Environment.NewLine, TimeStampsRegex().Replace(output.ToString(), "[ts] "));
+        }
+
         // On a redirected output, so that a progress is a line.
         [Theory]
         [MemberData(nameof(TimeStampedWritesAndTheirStreams))]
@@ -227,7 +294,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(true, () => 80);
+            var ioService = new ConsoleIoService(new(), true, () => 80);
             var before = DateTime.UtcNow;
 
             // Action.
@@ -248,6 +315,7 @@ namespace Etherna.CliHelper.Services
             Assert.InRange(timeStamp, before.AddMilliseconds(-1), DateTime.UtcNow);
         }
 
+        // With the time stamp added by default, which the writes refuse.
         [Theory]
         [MemberData(nameof(TimeStampedWritesAndTheirStreams))]
         public void TimeStampedWritesWriteTheValueAloneWithNoTimeStampAsked(
@@ -256,7 +324,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(true, () => 80);
+            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
 
             // Action.
             write(ioService, false);
@@ -272,7 +340,7 @@ namespace Etherna.CliHelper.Services
         public void WriteInAColorClosesTheProgressLineOnATerminal()
         {
             // Setup.
-            var ioService = new ConsoleIoService(false, () => 80);
+            var ioService = new ConsoleIoService(new(), false, () => 80);
             ioService.WriteProgress("50%");
 
             // Action.
@@ -291,7 +359,7 @@ namespace Etherna.CliHelper.Services
             string expectedError)
         {
             // Setup.
-            var ioService = new ConsoleIoService(false, () => 80);
+            var ioService = new ConsoleIoService(new(), false, () => 80);
             ioService.WriteProgress("50%");
 
             // Action.
@@ -303,6 +371,53 @@ namespace Etherna.CliHelper.Services
                 "\r50%" + Environment.NewLine + expectedOutput + "end" + Environment.NewLine,
                 output.ToString());
             Assert.Equal(expectedError, error.ToString());
+        }
+
+        // A log: a line continued by a later write, an error with the exception explaining it, an empty line.
+        [Fact]
+        public void WriteMethodsStampByDefaultOnlyTheLinesTheyStart()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+
+            // Action.
+            ioService.Write("Waiting...");
+            ioService.WriteErrorLine("failure");
+            ioService.WriteException(new InvalidOperationException("cause"));
+            ioService.WriteLine(" done");
+            ioService.WriteLine();
+            ioService.WriteSuccessLine("uploaded");
+
+            // Assert.
+            Assert.Equal(
+                "[ts] Waiting... done" + Environment.NewLine + Environment.NewLine + "[ts] uploaded" + Environment.NewLine,
+                TimeStampsRegex().Replace(output.ToString(), "[ts] "));
+            Assert.Equal(
+                "[ts] failure" + Environment.NewLine + "InvalidOperationException: cause" + Environment.NewLine,
+                TimeStampsRegex().Replace(error.ToString(), "[ts] "));
+        }
+
+        // On a redirected output, so that a progress is a line.
+        [Theory]
+        [MemberData(nameof(DefaultTimeStampedWritesAndTheirStreams))]
+        public void WriteMethodsStartWithTheDefaultTimeStamp(
+            Action<ConsoleIoService> write,
+            string expectedOutput,
+            string expectedError)
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+
+            // Action.
+            write(ioService);
+
+            // Assert.
+            var isWrittenOnOutput = expectedOutput.Length > 0;
+            var written = isWrittenOnOutput ? output.ToString() : error.ToString();
+            var match = TimeStampRegex().Match(written);
+            Assert.True(match.Success, written);
+            Assert.Equal(isWrittenOnOutput ? expectedOutput : expectedError, written[match.Length..]);
+            Assert.Equal("", isWrittenOnOutput ? error.ToString() : output.ToString());
         }
 
         [Theory]
@@ -324,10 +439,24 @@ namespace Etherna.CliHelper.Services
         }
 
         [Fact]
+        public void WriteProgressEndsTheLineLeftOpen()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(new(), false, () => 80);
+            ioService.Write("Waiting...");
+
+            // Action.
+            ioService.WriteProgress("10%");
+
+            // Assert.
+            Assert.Equal("Waiting..." + Environment.NewLine + "\r10%", output.ToString());
+        }
+
+        [Fact]
         public void WriteProgressKeepsTheTimeStampOnItsLineOnATerminal()
         {
             // Setup.
-            var ioService = new ConsoleIoService(false, () => 80);
+            var ioService = new ConsoleIoService(new(), false, () => 80);
 
             // Action.
             ioService.WriteProgress("data", true);
@@ -345,7 +474,7 @@ namespace Etherna.CliHelper.Services
         public void WriteProgressRewritesItsLineOnATerminal(int windowWidth, string[] progresses, string expectedOutput)
         {
             // Setup.
-            var ioService = new ConsoleIoService(false, () => windowWidth);
+            var ioService = new ConsoleIoService(new(), false, () => windowWidth);
 
             // Action.
             foreach (var progress in progresses)
@@ -359,7 +488,7 @@ namespace Etherna.CliHelper.Services
         public void WriteProgressWritesALineOnARedirectedOutput()
         {
             // Setup.
-            var ioService = new ConsoleIoService(true, () => throw new InvalidOperationException("width read"));
+            var ioService = new ConsoleIoService(new(), true, () => throw new InvalidOperationException("width read"));
 
             // Action.
             ioService.WriteProgress("10%");
@@ -375,5 +504,8 @@ namespace Etherna.CliHelper.Services
         // Helpers.
         [GeneratedRegex(@"^\[(?<timeStamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] ")]
         private static partial Regex TimeStampRegex();
+
+        [GeneratedRegex(@"\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] ")]
+        private static partial Regex TimeStampsRegex();
     }
 }

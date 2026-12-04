@@ -14,9 +14,11 @@
 
 using Etherna.CliHelper.Commands;
 using Etherna.CliHelper.Commands.Models;
+using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.AotCompatibility
@@ -25,7 +27,8 @@ namespace Etherna.CliHelper.AotCompatibility
     // (see the .csproj and CI): publishing this app fails on any trim/AOT warning.
     // This entry point additionally proves, at runtime, that the AOT-sensitive paths work once compiled
     // ahead-of-time: the container building the io service and every command by reflection over their
-    // constructors (dependencies included), command names derived from the command type names, command
+    // constructors (dependencies included, like the options of the console io service), command names derived
+    // from the command type names, command
     // aliases and descriptions read from the attributes of the command types, the arguments and the options
     // a command type declares created through its base class with no instance of the command, their
     // definitions read from the public properties of their classes, in the order of their declarations,
@@ -52,7 +55,8 @@ namespace Etherna.CliHelper.AotCompatibility
                 await CheckAsync("invalid-command", VerifyInvalidCommandAsync).ConfigureAwait(false) +
                 await CheckAsync("parsed-command-line", VerifyParsedCommandLineAsync).ConfigureAwait(false) +
                 await CheckAsync("parsed-help", VerifyParsedHelpAsync).ConfigureAwait(false) +
-                await CheckAsync("generic-registration", VerifyGenericRegistrationAsync).ConfigureAwait(false);
+                await CheckAsync("generic-registration", VerifyGenericRegistrationAsync).ConfigureAwait(false) +
+                await CheckAsync("io-service-options", VerifyIoServiceOptionsAsync).ConfigureAwait(false);
 
             Console.WriteLine(failures == 0 ? "AOT smoke test PASSED" : $"AOT smoke test FAILED ({failures})");
             return failures;
@@ -155,6 +159,33 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException("Unknown command was not rejected.", exception);
 
             return "rejected an unknown command";
+        }
+
+        // The console io service has a constructor without the options too: the container must find the one
+        // taking them, and give it the options of the registration.
+        private static async Task<string> VerifyIoServiceOptionsAsync()
+        {
+            var services = new ServiceCollection();
+            services.AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true });
+            await using var provider = services.BuildServiceProvider();
+
+            var originalOutput = Console.Out;
+            using var output = new StringWriter();
+            Console.SetOut(output);
+            try
+            {
+                provider.GetRequiredService<IIoService>().WriteLine("data");
+            }
+            finally
+            {
+                Console.SetOut(originalOutput);
+            }
+
+            var written = output.ToString();
+            if (!written.StartsWith('[') || !written.EndsWith($"] data{Environment.NewLine}", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Unexpected output \"{written}\".");
+
+            return "built the console io service with the options of its registration";
         }
 
         private static async Task<string> VerifyOptionErrorsAsync()
