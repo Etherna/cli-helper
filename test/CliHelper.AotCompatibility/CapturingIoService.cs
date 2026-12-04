@@ -42,7 +42,7 @@ namespace Etherna.CliHelper.AotCompatibility
         public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public string? ReadLine() => null;
         public void Write(string? value) => output.Append(value);
-        public void Write(string? value, bool addTimeStamp) => throw new NotSupportedException();
+        public void Write(string? value, bool addTimeStamp) => output.Append(value);
         public void Write(string? value, Color foregroundColor) => output.Append(value);
         public void WriteError(string value) => throw new NotSupportedException();
         public void WriteError(string value, bool addTimeStamp) => throw new NotSupportedException();

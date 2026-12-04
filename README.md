@@ -79,8 +79,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   the console by `ConsoleIoService`, so a test can capture what they print, and press the Ctrl+C the
   program reacts to. The errors go to the standard error, so a redirected or piped output carries only the
   data.
-- **The log of a long run** — lines with a time stamp, successes in green as the errors are in red, the
-  exception explaining an error, and a progress rewritten on its line on a terminal and kept whole in a log.
+- **The log of a long run** — lines with a time stamp, asked by each write or added by default, successes
+  in green as the errors are in red, the exception explaining an error, and a progress rewritten on its line
+  on a terminal and kept whole in a log.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
   by publishing a native probe application and running it.
 
@@ -557,7 +558,8 @@ it, the UTC time as `[yyyy-MM-dd HH:mm:ss.fff]`, so the help, the messages of th
 one started with `Write` stay as they are. `WriteSuccess` and `WriteSuccessLine` write a success, in dark
 green on a terminal as the errors are in dark red, and `WriteException` writes the type and the message of
 the exception explaining the error just written, on the standard error, uncolored. `WriteProgress` writes
-the progress of a long task: on a terminal it rewrites its line in place, cut to the width of the terminal,
+the progress of a long task on a line of its own, ending the line a write left open: on a terminal it
+rewrites its line in place, cut to the width of the terminal,
 and the next write of any kind ends the line, leaving the last progress on it; on a redirected output each
 progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%. The
 container holds one io service, which the commands and the services share, so a line written by a command
@@ -616,6 +618,16 @@ Redirected to a file, the log keeps every progress:
 [2026-12-03 15:05:59.261] Uploading chunks: 1000 of 1000
 [2026-12-03 15:05:59.261] Uploaded 1000 chunks
 ```
+
+A program whose output is a log can stamp its lines by default, instead of asking at every write: it gives
+the options of the io service to `AddCliHelper`, like
+`AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true })`. The
+writes that don't say then stamp a value starting a line of their stream, the standard output or the
+standard error, and not one continuing a line: `Write("Waiting for the postage batch...")` followed by
+`WriteLine(" done")` is one line with one time stamp, and an empty line stays empty. A write passing
+`false` refuses it, like a banner or a separator, while `true` stamps even inside a line. The help and the
+exceptions are never stamped. An io service the program creates outside the container takes the same
+options: `new ConsoleIoService(ioServiceOptions)`.
 
 ### Configure the services from the args
 
