@@ -15,7 +15,7 @@
 using Etherna.CliHelper.Commands;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
-using System.Diagnostics.CodeAnalysis;
+using System;
 
 namespace Etherna.CliHelper
 {
@@ -25,37 +25,31 @@ namespace Etherna.CliHelper
     public static class ServiceCollectionExtensions
     {
         /// <summary>
-        /// Register the command manager, with the io service the commands read and write through and its options,
-        /// and the colors of the help. The commands are added on the returned configuration.
-        /// The io service is a singleton: the commands and every service receiving it from the container write
-        /// through the same instance, so a line written by one ends the progress another one left open. An
-        /// instance created outside the container doesn't know about it.
+        /// Register the command manager, with the io service the commands read and write through, and the colors
+        /// of the help. The commands are added on the returned configuration.
+        /// The io service is the one the program created, with its options, and the container gives it as a
+        /// singleton: the program, which writes through it also before the container exists (the errors of the
+        /// parse), the commands and every service receiving it from the container share the instance, so a line
+        /// written by one ends the progress another one left open.
         /// </summary>
-        /// <typeparam name="TIoService">The io service implementation, like <see cref="ConsoleIoService"/></typeparam>
         /// <param name="services">The service collection</param>
+        /// <param name="ioService">The io service, like a <see cref="ConsoleIoService"/></param>
         /// <param name="helpColors">The colors of the help: <see cref="HelpColors.Default"/> when null, and
         /// <see cref="HelpColors.None"/> for none</param>
-        /// <param name="ioServiceOptions">The options of the io service, registered for its constructor to
-        /// receive: the defaults of <see cref="IoServiceOptions"/> when null</param>
         /// <returns>The configuration to add the root commands on</returns>
-        public static ICommandManagerConfiguration AddCliHelper<
-            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)]TIoService>(
+        public static ICommandManagerConfiguration AddCliHelper(
             this IServiceCollection services,
-            HelpColors? helpColors = null,
-            IoServiceOptions? ioServiceOptions = null)
-            where TIoService : class, IIoService
+            IIoService ioService,
+            HelpColors? helpColors = null)
         {
+            ArgumentNullException.ThrowIfNull(ioService);
+
             var config = new CommandManagerConfiguration(services);
 
             // Add singleton services.
-            services.AddSingleton<IIoService, TIoService>();
-            services.AddSingleton(ioServiceOptions ?? new IoServiceOptions());
+            services.AddSingleton(ioService);
             services.AddSingleton<ICommandManager>(
-                sp =>
-                {
-                    var ioService = sp.GetRequiredService<IIoService>();
-                    return new CommandManager(config, helpColors ?? HelpColors.Default, ioService, sp);
-                });
+                sp => new CommandManager(config, helpColors ?? HelpColors.Default, ioService, sp));
             
             // Return configuration.
             return config;

@@ -103,7 +103,7 @@ namespace Etherna.CliHelper.Commands
             var services = new ServiceCollection();
 
             // Action.
-            var exception = Record.Exception(() => services.AddCliHelper<ConsoleIoService>()
+            var exception = Record.Exception(() => services.AddCliHelper(new ConsoleIoService())
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<ListCommand>()                       //root list, alias ls
                     .AddCommand<BatchCommand>(batch => batch
@@ -120,7 +120,7 @@ namespace Etherna.CliHelper.Commands
         public void AddCommandRejectsACommandDeclaringNoDescription()
         {
             // Setup.
-            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+            var configuration = new ServiceCollection().AddCliHelper(new ConsoleIoService());
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(
@@ -135,7 +135,7 @@ namespace Etherna.CliHelper.Commands
         public void AddCommandRejectsADescriptionOfMoreThanOneLine()
         {
             // Setup.
-            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+            var configuration = new ServiceCollection().AddCliHelper(new ConsoleIoService());
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(
@@ -149,7 +149,7 @@ namespace Etherna.CliHelper.Commands
         public void AddCommandRejectsAnInvalidAliasOfARootCommand()
         {
             // Setup.
-            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+            var configuration = new ServiceCollection().AddCliHelper(new ConsoleIoService());
 
             // Action and assert.
             var exception = Assert.Throws<InvalidOperationException>(() => configuration.AddCommand<BadRootCommand>());
@@ -166,7 +166,7 @@ namespace Etherna.CliHelper.Commands
         public void AddCommandRejectsInvalidAliases(string command, string expectedAlias)
         {
             // Setup.
-            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+            var configuration = new ServiceCollection().AddCliHelper(new ConsoleIoService());
             Action<ICommandManagerConfiguration> addSubCommands = command switch
             {
                 "dash" => root => root.AddCommand<DashCommand>(),
@@ -195,7 +195,7 @@ namespace Etherna.CliHelper.Commands
         public void AddCommandRejectsNamesSelectingTwoCommands(string command, string expectedMessage)
         {
             // Setup.
-            var configuration = new ServiceCollection().AddCliHelper<ConsoleIoService>();
+            var configuration = new ServiceCollection().AddCliHelper(new ConsoleIoService());
             Action<ICommandManagerConfiguration> addSubCommands = command switch
             {
                 "dir" => root => root.AddCommand<ListCommand>().AddCommand<DirCommand>(),
@@ -247,7 +247,7 @@ namespace Etherna.CliHelper.Commands
         private static ICommandManagerConfiguration BuildBatchConfiguration()
         {
             ICommandManagerConfiguration batchConfiguration = null!;
-            new ServiceCollection().AddCliHelper<ConsoleIoService>()
+            new ServiceCollection().AddCliHelper(new ConsoleIoService())
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<BatchCommand>(batch =>
                     {

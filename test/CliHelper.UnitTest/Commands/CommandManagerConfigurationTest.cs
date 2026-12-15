@@ -229,7 +229,7 @@ namespace Etherna.CliHelper.Commands
 
         // Helpers.
         private static ICommandManagerConfiguration BuildConfiguration() =>
-            new ServiceCollection().AddCliHelper<ConsoleIoService>()
+            new ServiceCollection().AddCliHelper(new ConsoleIoService())
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>()
                     .AddCommand<StatusCommand>()

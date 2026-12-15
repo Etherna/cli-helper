@@ -128,23 +128,6 @@ namespace Etherna.CliHelper.Services
         }
 
         // Tests.
-        [Fact]
-        public async Task AddCliHelperGivesTheIoServiceItsOptions()
-        {
-            // Setup.
-            var services = new ServiceCollection();
-            services.AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true });
-            await using var serviceProvider = services.BuildServiceProvider();
-
-            // Action.
-            serviceProvider.GetRequiredService<IIoService>().WriteLine("data");
-
-            // Assert.
-            var match = TimeStampRegex().Match(output.ToString());
-            Assert.True(match.Success, output.ToString());
-            Assert.Equal("data" + Environment.NewLine, output.ToString()[match.Length..]);
-        }
-
         [Theory]
         [InlineData(false, false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
         [InlineData(false, false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
@@ -290,7 +273,7 @@ namespace Etherna.CliHelper.Services
         {
             // Setup.
             var services = new ServiceCollection();
-            services.AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true })
+            services.AddCliHelper(new ConsoleIoService(new IoServiceOptions { IsTimeStampAdded = true }))
                 .AddCommand<ToolCommand>();
             await using var serviceProvider = services.BuildServiceProvider();
 

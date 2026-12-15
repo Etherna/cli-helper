@@ -41,8 +41,8 @@ namespace Etherna.CliHelper.Services
     /// standard error, uncolored. A progress rewrites its line in place while the stream of the log is a terminal,
     /// cut to the width of the terminal, and the next write of any kind closes the line, leaving the last progress
     /// on it; on a redirected stream each progress is a line, so a log keeps them all. The open progress line and
-    /// the lock serializing the writes are of the instance: the container of
-    /// <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/> holds a single one.
+    /// the lock serializing the writes are of the instance: the program creates a single one, and gives it to
+    /// <see cref="ServiceCollectionExtensions.AddCliHelper"/> for the commands and the services.
     /// A write that doesn't say whether it starts with the time stamp follows
     /// <see cref="IoServiceOptions.IsTimeStampAdded"/>, stamping a value that starts a line of its stream, the
     /// standard output or the standard error, and not one continuing the line an earlier write on that stream left
@@ -122,9 +122,7 @@ namespace Etherna.CliHelper.Services
         { }
 
         /// <summary>
-        /// Create the io service on the system console, with its options. The container of
-        /// <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/> creates it with this constructor,
-        /// giving it the options registered there.
+        /// Create the io service on the system console, with its options.
         /// </summary>
         /// <param name="options">The options of the io service</param>
         public ConsoleIoService(IoServiceOptions options)

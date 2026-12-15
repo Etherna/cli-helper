@@ -83,7 +83,7 @@ namespace Etherna.CliHelper.Commands
 
         // Helpers.
         private static ParsedCommandLine Parse(params string[] args) =>
-            new ServiceCollection().AddCliHelper<ConsoleIoService>()
+            new ServiceCollection().AddCliHelper(new ConsoleIoService())
                 .AddCommand<ToolCommand>(tool => tool
                     .AddCommand<CopyCommand>()
                     .AddCommand<MoveCommand>())
