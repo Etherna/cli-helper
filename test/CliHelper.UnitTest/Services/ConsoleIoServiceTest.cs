@@ -128,6 +128,115 @@ namespace Etherna.CliHelper.Services
         }
 
         // Tests.
+        // Two tasks write in turn, each in its own execution context, which is what an async flow carries.
+        [Fact]
+        public void BeginPrefixFollowsTheExecutionContextThatBeganIt()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), true, () => 80);
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            var uploadTask = BeginTask(ioService, "upload #3").Context;
+
+            // Action.
+            RunIn(encodeTask, () => ioService.WriteLine("Encoding"));
+            RunIn(uploadTask, () => ioService.WriteLine("Uploading"));
+            RunIn(encodeTask, () =>
+            {
+                using (ioService.BeginPrefix("720p"))
+                    ioService.WriteLine("Encoding a variant");
+                ioService.WriteLine("Encoded");
+            });
+            ioService.WriteLine("Imported");
+
+            // Assert.
+            Assert.Equal(
+                "[encode #4] Encoding" + Environment.NewLine +
+                "[upload #3] Uploading" + Environment.NewLine +
+                "[encode #4] [720p] Encoding a variant" + Environment.NewLine +
+                "[encode #4] Encoded" + Environment.NewLine +
+                "Imported" + Environment.NewLine,
+                output.ToString());
+        }
+
+        // The tasks run at once, and their lines interleave as they come: each line keeps the prefix of its task,
+        // also when the task awaits, and when it writes through a method it calls.
+        [Fact]
+        public async Task BeginPrefixFollowsTheFlowOfEachTask()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), true, () => 80);
+
+            // Action.
+            await Task.WhenAll(Enumerable.Range(1, 4).Select(i => Task.Run(
+                async () =>
+                {
+                    using var prefix = ioService.BeginPrefix($"task #{i}");
+                    for (var line = 1; line <= 3; line++)
+                    {
+                        await Task.Yield();
+                        WriteStep(ioService, i, line);
+                    }
+                })));
+            ioService.WriteLine("Done");
+
+            // Assert.
+            var lines = output.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(13, lines.Length);
+            Assert.All(lines[..^1], l => Assert.Matches(@"^\[task #(\d)\] task \1 line \d$", l));
+            Assert.Equal("Done", lines[^1]);
+        }
+
+        // On a redirected output, so that a progress is a line.
+        [Fact]
+        public void BeginPrefixPrefixesTheLinesOfTheTaskAfterTheTimeStamp()
+        {
+            // Setup.
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+
+            // Action.
+            using (ioService.BeginPrefix("encode #4"))
+            {
+                ioService.Write("Waiting...");
+                ioService.WriteLine(" done");
+                ioService.WriteProgress("10%");
+                ioService.WriteLine("final", false);
+                ioService.WriteSuccessLine("Encoded");
+                ioService.WriteLine();
+                ioService.WriteErrorLine("failure");
+                ioService.WriteException(new InvalidOperationException("cause"));
+                ioService.WriteDataLine("data");
+            }
+            ioService.WriteLine("Imported");
+
+            // Assert.
+            Assert.Equal(
+                "[ts] [encode #4] Waiting... done" + Environment.NewLine +
+                "[ts] [encode #4] 10%" + Environment.NewLine +
+                "[encode #4] final" + Environment.NewLine +
+                "[ts] [encode #4] Encoded" + Environment.NewLine +
+                Environment.NewLine +
+                "data" + Environment.NewLine +
+                "[ts] Imported" + Environment.NewLine,
+                TimeStampsRegex().Replace(output.ToString(), "[ts] "));
+            Assert.Equal(
+                "[ts] [encode #4] failure" + Environment.NewLine +
+                "[encode #4] InvalidOperationException: cause" + Environment.NewLine,
+                TimeStampsRegex().Replace(error.ToString(), "[ts] "));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(" ")]
+        [InlineData("encode\n#4")]
+        public void BeginPrefixRefusesAPrefixNotOnASingleLine(string prefix)
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), true, () => 80);
+
+            // Assert.
+            Assert.Throws<ArgumentException>(() => ioService.BeginPrefix(prefix));
+        }
+
         [Theory]
         [InlineData(false, false, "", false, false, nameof(ConsoleColorDepth.Palette16))]                     //a terminal naming no depth
         [InlineData(false, false, "TERM=xterm-256color", false, false, nameof(ConsoleColorDepth.Palette256))]
@@ -203,6 +312,161 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedIndex, index);
         }
 
+        [Theory]
+        [InlineData(true, "xterm-256color", false, false, false)]  //redirected
+        [InlineData(false, "xterm-256color", false, false, true)]
+        [InlineData(false, "dumb", false, false, false)]
+        [InlineData(false, null, false, false, false)]             //no terminal type out of Windows
+        [InlineData(false, null, true, true, true)]                //a Windows console interpreting the sequences
+        [InlineData(false, "xterm", true, false, false)]           //one not interpreting them
+        public void IsVirtualTerminalNeedsATerminalInterpretingTheSequences(
+            bool isRedirected,
+            string? term,
+            bool isWindows,
+            bool isVirtualTerminalEnabled,
+            bool expected)
+        {
+            // Action.
+            var isVirtualTerminal = ConsoleIoService.IsVirtualTerminal(
+                isRedirected,
+                name => name == "TERM" ? term : null,
+                isWindows,
+                () => isVirtualTerminalEnabled);
+
+            // Assert.
+            Assert.Equal(expected, isVirtualTerminal);
+        }
+
+        // The first question waits for its answer while the second one is asked.
+        [Fact]
+        public async Task ReadKeyAsksAQuestionAfterTheOneWaitingForItsAnswer()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), false, () => 80);
+            using var firstAsked = new ManualResetEventSlim();
+            using var firstAnswered = new ManualResetEventSlim();
+            var firstQuestion = Task.Run(
+                () => ioService.ReadKey(
+                    "First?",
+                    false,
+                    () => true,
+                    () =>
+                    {
+                        firstAsked.Set();
+                        firstAnswered.Wait(TimeSpan.FromSeconds(10));
+                        return new ConsoleKeyInfo('a', ConsoleKey.A, false, false, false);
+                    },
+                    CancellationToken.None));
+            Assert.True(firstAsked.Wait(TimeSpan.FromSeconds(10)));
+
+            // Action.
+            var secondQuestion = Task.Run(
+                () => ioService.ReadKey(
+                    "Second?",
+                    false,
+                    () => true,
+                    () => new ConsoleKeyInfo('b', ConsoleKey.B, false, false, false),
+                    CancellationToken.None));
+            await Task.Delay(300);
+            var outputWhileFirstWaits = output.ToString();
+            firstAnswered.Set();
+            await Task.WhenAll(firstQuestion, secondQuestion);
+
+            // Assert.
+            Assert.Equal("First? ", outputWhileFirstWaits);
+            Assert.Equal("First? a" + Environment.NewLine + "Second? b" + Environment.NewLine, output.ToString());
+        }
+
+        // The question is a line of the log, stamped and prefixed, and a key with no character to show, like
+        // Enter, ends it as well.
+        [Theory]
+        [InlineData(false, 'y', ConsoleKey.Y, "y")]
+        [InlineData(true, 'y', ConsoleKey.Y, "y")]
+        [InlineData(false, '\r', ConsoleKey.Enter, "")]
+        public void ReadKeyAsksTheQuestionOnALineEndedByTheAnswer(
+            bool isLogOnStandardError,
+            char keyChar,
+            ConsoleKey consoleKey,
+            string expectedAnswer)
+        {
+            // Setup.
+            var ioService = CreateIoService(
+                new() { IsLogOnStandardError = isLogOnStandardError, IsTimeStampAdded = true },
+                false,
+                () => 80);
+            var key = new ConsoleKeyInfo(keyChar, consoleKey, false, false, false);
+
+            // Action.
+            ConsoleKeyInfo readKey;
+            using (ioService.BeginPrefix("upload #3"))
+                readKey = ioService.ReadKey("Confirm the purchase? [Y|n]", false, () => true, () => key, CancellationToken.None);
+
+            // Assert.
+            Assert.Equal(key, readKey);
+            Assert.Equal(
+                "[ts] [upload #3] Confirm the purchase? [Y|n] " + expectedAnswer + Environment.NewLine,
+                TimeStampsRegex().Replace((isLogOnStandardError ? error : output).ToString(), "[ts] "));
+            Assert.Equal("", (isLogOnStandardError ? output : error).ToString());
+        }
+
+        // The question is the last line of the area, the cursor after it, while the log of the other tasks goes on
+        // above, and the progress of a task changes in its line. The answer takes the question to the log.
+        [Fact]
+        public void ReadKeyKeepsTheQuestionUnderTheTasksWhileTheLogGoesOn()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var askingTask = BeginTask(ioService, "upload #3").Context;
+            var downloadTask = BeginTask(ioService, "download #5").Context;
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            RunIn(downloadTask, () => ioService.WriteProgress("5%"));
+            (string[] Rows, int CursorRow, int CursorColumn) screenWhileAsked = ([], 0, 0);
+
+            // Action.
+            RunIn(askingTask, () => ioService.ReadKey(
+                "Confirm?",
+                false,
+                () => true,
+                () =>
+                {
+                    RunIn(encodeTask, () => ioService.WriteLine("Encoding"));
+                    RunIn(downloadTask, () => ioService.WriteProgress("6%"));
+                    screenWhileAsked = RenderScreen(output.ToString());
+                    return new ConsoleKeyInfo('y', ConsoleKey.Y, false, false, false);
+                },
+                CancellationToken.None));
+
+            // Assert.
+            Assert.Equal(["[encode #4] Encoding", "[download #5] 6%", "[upload #3] Confirm? "], screenWhileAsked.Rows);
+            Assert.Equal((2, "[upload #3] Confirm? ".Length), (screenWhileAsked.CursorRow, screenWhileAsked.CursorColumn));
+            Assert.Equal(
+                ["[encode #4] Encoding", "[upload #3] Confirm? y", "[download #5] 6%"],
+                RenderScreen(output.ToString()).Rows);
+        }
+
+        [Fact]
+        public void ReadKeyLeavesTheQuestionInTheLogWhenCanceled()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            using var cancellation = new CancellationTokenSource();
+
+            // Action.
+            Assert.Throws<OperationCanceledException>(() => ioService.ReadKey(
+                "Confirm?",
+                false,
+                () =>
+                {
+                    cancellation.Cancel();
+                    return false;
+                },
+                () => throw new InvalidOperationException("read"),
+                cancellation.Token));
+
+            // Assert.
+            Assert.Equal(["Confirm? ", ""], RenderScreen(output.ToString()).Rows);
+        }
+
         [Fact]
         public void ReadKeyPollsTheConsoleWhileTheTokenCanBeCanceled()
         {
@@ -267,7 +531,6 @@ namespace Etherna.CliHelper.Services
             Assert.False(isKeyRead);
         }
 
-        // The help is written in pieces, the colored ones included, each one starting a line in turn.
         [Fact]
         public async Task RunAsyncWritesTheHelpWithoutTheDefaultTimeStamp()
         {
@@ -348,6 +611,23 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
+        // The data go on the standard output, and the log with its area on the standard error of the same terminal.
+        [Fact]
+        public void WriteDataLineClearsTheAreaOnItsTerminal()
+        {
+            // Setup.
+            Console.SetError(output);
+            var ioService = CreateAreaIoService(new() { IsLogOnStandardError = true }, () => 80);
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            RunIn(encodeTask, () => ioService.WriteProgress("10%"));
+
+            // Action.
+            ioService.WriteDataLine("{\"video\":1}");
+
+            // Assert.
+            Assert.Equal(["{\"video\":1}", "[encode #4] 10%"], RenderScreen(output.ToString()).Rows);
+        }
+
         // The data share the standard output with a log stamping its lines: they start lines, and are never
         // stamped, while a line of data ends its line like a line of the log.
         [Fact]
@@ -422,7 +702,9 @@ namespace Etherna.CliHelper.Services
                 false,
                 ConsoleColorDepth.None,
                 Enum.Parse<ConsoleColorDepth>(colorDepth),
-                () => 80);
+                false,
+                () => 80,
+                () => 24);
 
             // Action.
             write(ioService);
@@ -430,6 +712,31 @@ namespace Etherna.CliHelper.Services
             // Assert.
             Assert.Equal("", output.ToString());
             Assert.Equal(expectedError, error.ToString());
+        }
+
+        // A line a task leaves open is its line of the area, while the lines of the other tasks go in the log, and
+        // goes in the log whole when the task ends it.
+        [Fact]
+        public void WriteMethodsShowInTheAreaTheLineATaskLeftOpen()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var uploadTask = BeginTask(ioService, "upload #3").Context;
+            var downloadTask = BeginTask(ioService, "download #5").Context;
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            RunIn(downloadTask, () => ioService.WriteProgress("5%"));
+
+            // Action.
+            RunIn(uploadTask, () => ioService.Write("Waiting for the postage batch..."));
+            var screenWhileWaiting = RenderScreen(output.ToString()).Rows;
+            RunIn(encodeTask, () => ioService.WriteLine("Encoding"));
+            RunIn(uploadTask, () => ioService.WriteLine(" done"));
+
+            // Assert.
+            Assert.Equal(["[download #5] 5%", "[upload #3] Waiting for the postage batch..."], screenWhileWaiting);
+            Assert.Equal(
+                ["[encode #4] Encoding", "[upload #3] Waiting for the postage batch... done", "[download #5] 5%"],
+                RenderScreen(output.ToString()).Rows);
         }
 
         // A log: a line continued by a later write, an error with the exception explaining it, an empty line.
@@ -456,6 +763,32 @@ namespace Etherna.CliHelper.Services
                 TimeStampsRegex().Replace(error.ToString(), "[ts] "));
         }
 
+        // A task leaves its line open, another one writes a line, and the first one continues its own.
+        [Fact]
+        public void WriteMethodsStartALineOfTheirOwnAfterTheLineOfAnotherTask()
+        {
+            // Setup.
+            var ioService = CreateIoService(new() { IsTimeStampAdded = true }, true, () => 80);
+            var uploadTask = BeginTask(ioService, "upload #3").Context;
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+
+            // Action.
+            RunIn(uploadTask, () => ioService.Write("Waiting for the postage batch..."));
+            RunIn(encodeTask, () => ioService.WriteLine("Encoding"));
+            RunIn(uploadTask, () => ioService.WriteLine(" done"));
+            RunIn(uploadTask, () => ioService.Write("Uploading..."));
+            ioService.WriteLine("Imported");
+
+            // Assert.
+            Assert.Equal(
+                "[ts] [upload #3] Waiting for the postage batch..." + Environment.NewLine +
+                "[ts] [encode #4] Encoding" + Environment.NewLine +
+                "[ts] [upload #3]  done" + Environment.NewLine +
+                "[ts] [upload #3] Uploading..." + Environment.NewLine +
+                "[ts] Imported" + Environment.NewLine,
+                TimeStampsRegex().Replace(output.ToString(), "[ts] "));
+        }
+
         // On a redirected output, so that a progress is a line.
         [Theory]
         [MemberData(nameof(DefaultTimeStampedWritesAndTheirStreams))]
@@ -477,6 +810,27 @@ namespace Etherna.CliHelper.Services
             Assert.True(match.Success, written);
             Assert.Equal(isWrittenOnOutput ? expectedOutput : expectedError, written[match.Length..]);
             Assert.Equal("", isWrittenOnOutput ? error.ToString() : output.ToString());
+        }
+
+        // With no task in the area, a program writes as it does with no area, a line left open included, and its
+        // single progress takes a line, left in the log by its next write.
+        [Fact]
+        public void WriteMethodsWriteDirectlyWithNoTaskInTheArea()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+
+            // Action.
+            ioService.Write("Waiting...");
+            ioService.WriteLine(" done");
+            var outputBeforeProgress = output.ToString();
+            ioService.WriteProgress("10%");
+            ioService.WriteProgress("100%");
+            ioService.WriteLine("Uploaded");
+
+            // Assert.
+            Assert.Equal("Waiting... done" + Environment.NewLine, outputBeforeProgress);
+            Assert.Equal(["Waiting... done", "100%", "Uploaded", ""], RenderScreen(output.ToString()).Rows);
         }
 
         [Theory]
@@ -512,7 +866,9 @@ namespace Etherna.CliHelper.Services
                 true,
                 ConsoleColorDepth.None,
                 ConsoleColorDepth.None,
-                () => throw new InvalidOperationException("width read"));
+                false,
+                () => throw new InvalidOperationException("width read"),
+                () => 24);
 
             // Action.
             write(ioService);
@@ -520,6 +876,55 @@ namespace Etherna.CliHelper.Services
             // Assert.
             Assert.Equal(expectedOutput, output.ToString());
             Assert.Equal(expectedError, error.ToString());
+        }
+
+        // A terminal narrowed after the area was drawn wraps its lines: clearing the area goes up every row they
+        // take now.
+        [Fact]
+        public void WriteProgressClearsTheAreaWrappedByANarrowerTerminal()
+        {
+            // Setup.
+            var windowWidth = 80;
+            var ioService = CreateAreaIoService(new(), () => windowWidth);
+            var downloadTask = BeginTask(ioService, "download #5").Context;
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            RunIn(downloadTask, () => ioService.WriteProgress(new string('d', 40)));
+            RunIn(encodeTask, () => ioService.WriteProgress(new string('e', 40)));
+            var written = output.ToString().Length;
+            windowWidth = 30;
+
+            // Action.
+            ioService.WriteLine("Imported");
+
+            // Assert.
+            //each line of the area, 16 and 40 columns, wraps on 2 rows of 30
+            Assert.StartsWith("\r\u001b[3A\u001b[J", output.ToString()[written..], StringComparison.Ordinal);
+        }
+
+        // A line of the area is cut to the width of the terminal, less its last column, its color included.
+        [Fact]
+        public void WriteProgressCutsTheAreaToTheWidthOfTheTerminal()
+        {
+            // Setup.
+            var ioService = new ConsoleIoService(
+                new() { IsLogOnStandardError = true },
+                false,
+                false,
+                ConsoleColorDepth.None,
+                ConsoleColorDepth.Palette16,
+                true,
+                () => 12,
+                () => 24);
+            var downloadTask = BeginTask(ioService, "dl").Context;
+            var uploadTask = BeginTask(ioService, "up").Context;
+
+            // Action.
+            RunIn(downloadTask, () => ioService.WriteProgress("0123456789"));
+            RunIn(uploadTask, () => ioService.WriteError("0123456789"));
+
+            // Assert.
+            Assert.Equal(["[dl] 012345", "[up] 012345"], RenderScreen(error.ToString()).Rows);
+            Assert.EndsWith("\u001b[31m[up] 012345\u001b[39m", error.ToString(), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -553,6 +958,32 @@ namespace Etherna.CliHelper.Services
             Assert.Equal("data", written[(1 + match.Length)..]);
         }
 
+        // The progress of each task takes its line of the area, and the next write of the task closes it, leaving
+        // the last progress in the log, as the end of its prefix does.
+        [Fact]
+        public void WriteProgressKeepsALineOfTheAreaForEachTask()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var downloadTask = BeginTask(ioService, "download #5");
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+
+            // Action.
+            RunIn(encodeTask, () => ioService.WriteProgress("10%"));
+            RunIn(downloadTask.Context, () => ioService.WriteProgress("5%"));
+            RunIn(encodeTask, () => ioService.WriteProgress("20%"));
+            var screenWhileRunning = RenderScreen(output.ToString()).Rows;
+            RunIn(encodeTask, () => ioService.WriteSuccessLine("Encoded"));
+            downloadTask.Prefix.Dispose();
+            ioService.WriteLine("Imported");
+
+            // Assert.
+            Assert.Equal(["[encode #4] 20%", "[download #5] 5%"], screenWhileRunning);
+            Assert.Equal(
+                ["[encode #4] 20%", "[encode #4] Encoded", "[download #5] 5%", "Imported", ""],
+                RenderScreen(output.ToString()).Rows);
+        }
+
         [Theory]
         [MemberData(nameof(ProgressesAndTheirLine))]
         public void WriteProgressRewritesItsLineOnATerminal(int windowWidth, string[] progresses, string expectedOutput)
@@ -580,7 +1011,9 @@ namespace Etherna.CliHelper.Services
                 false,
                 ConsoleColorDepth.None,
                 ConsoleColorDepth.None,
-                () => 80);
+                false,
+                () => 80,
+                () => 24);
             ioService.Write("Waiting...");
 
             // Action.
@@ -591,6 +1024,41 @@ namespace Etherna.CliHelper.Services
             // Assert.
             Assert.Equal("data", output.ToString());
             Assert.Equal("Waiting..." + Environment.NewLine + "\r10%\r100%" + Environment.NewLine, error.ToString());
+        }
+
+        // A terminal of 4 rows leaves 3 to the area, one of them telling how many tasks it leaves out.
+        [Fact]
+        public void WriteProgressShowsTheTasksThatFitTheTerminal()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80, 4);
+            var tasks = Enumerable.Range(1, 5).Select(i => BeginTask(ioService, $"task #{i}").Context).ToArray();
+
+            // Action.
+            foreach (var task in tasks)
+                RunIn(task, () => ioService.WriteProgress("1%"));
+
+            // Assert.
+            Assert.Equal(["[task #1] 1%", "[task #2] 1%", "...and 3 more"], RenderScreen(output.ToString()).Rows);
+        }
+
+        // A task left its line open with the area empty, and another one begins the area: the area starts on a row
+        // of its own, and the first task continues on a new line.
+        [Fact]
+        public void WriteProgressStartsTheAreaUnderALineLeftOpen()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var uploadTask = BeginTask(ioService, "upload #3").Context;
+            var downloadTask = BeginTask(ioService, "download #5").Context;
+            RunIn(uploadTask, () => ioService.Write("Waiting..."));
+
+            // Action.
+            RunIn(downloadTask, () => ioService.WriteProgress("5%"));
+            RunIn(uploadTask, () => ioService.WriteLine("done"));
+
+            // Assert.
+            Assert.Equal(["[upload #3] Waiting...", "[upload #3] done", "[download #5] 5%"], RenderScreen(output.ToString()).Rows);
         }
 
         [Fact]
@@ -611,15 +1079,98 @@ namespace Etherna.CliHelper.Services
         }
 
         // Helpers.
+        // A task beginning its prefix: the execution context its async flow carries, and the prefix to end. The
+        // flow of the test is left as it was.
+        private static (ExecutionContext Context, IDisposable Prefix) BeginTask(ConsoleIoService ioService, string prefix)
+        {
+            ExecutionContext? context = null;
+            IDisposable? prefixScope = null;
+            ExecutionContext.Run(
+                ExecutionContext.Capture()!,
+                _ =>
+                {
+                    prefixScope = ioService.BeginPrefix(prefix);
+                    context = ExecutionContext.Capture();
+                },
+                null);
+            return (context!, prefixScope!);
+        }
+
+        // An io service whose stream of the log is a terminal interpreting the virtual terminal sequences, so with
+        // the area, and with its other stream on the same terminal.
+        private static ConsoleIoService CreateAreaIoService(IoServiceOptions options, Func<int> getWindowWidth, int windowHeight = 24) =>
+            new(options, false, false, ConsoleColorDepth.None, ConsoleColorDepth.None, true, getWindowWidth, () => windowHeight);
+
         // An io service whose standard output and standard error are both on a terminal showing no color, or both
         // redirected.
         private static ConsoleIoService CreateIoService(IoServiceOptions options, bool isRedirected, Func<int> getWindowWidth) =>
-            new(options, isRedirected, isRedirected, ConsoleColorDepth.None, ConsoleColorDepth.None, getWindowWidth);
+            new(options, isRedirected, isRedirected, ConsoleColorDepth.None, ConsoleColorDepth.None, false, getWindowWidth, () => 24);
+
+        // The rows a terminal shows for what it was written, and where its cursor is: the line feed returns the
+        // carriage, as a terminal does by default, and the colors are ignored.
+        private static (string[] Rows, int CursorRow, int CursorColumn) RenderScreen(string written)
+        {
+            var rows = new List<System.Text.StringBuilder> { new() };
+            var row = 0;
+            var column = 0;
+            for (var i = 0; i < written.Length; i++)
+            {
+                if (written[i] == '\u001b' && written[i + 1] == '[')
+                {
+                    var end = i + 2;
+                    while (written[end] is < '@' or > '~')
+                        end++;
+                    var parameter = written[(i + 2)..end];
+                    if (written[end] == 'A')
+                        row -= parameter.Length == 0 ? 1 : int.Parse(parameter, CultureInfo.InvariantCulture);
+                    else if (written[end] == 'J')
+                    {
+                        rows[row].Length = Math.Min(rows[row].Length, column);
+                        rows.RemoveRange(row + 1, rows.Count - row - 1);
+                    }
+                    i = end;
+                    continue;
+                }
+
+                switch (written[i])
+                {
+                    case '\r':
+                        column = 0;
+                        break;
+                    case '\n':
+                        row++;
+                        column = 0;
+                        if (row == rows.Count)
+                            rows.Add(new());
+                        break;
+                    default:
+                        if (rows[row].Length < column)
+                            rows[row].Append(' ', column - rows[row].Length);
+                        if (column < rows[row].Length)
+                            rows[row][column] = written[i];
+                        else
+                            rows[row].Append(written[i]);
+                        column++;
+                        break;
+                }
+            }
+
+            var shownRows = rows.Select(r => r.ToString()).ToList();
+            while (shownRows.Count > row + 1 && shownRows[^1].Length == 0)
+                shownRows.RemoveAt(shownRows.Count - 1);
+            return ([.. shownRows], row, column);
+        }
+
+        private static void RunIn(ExecutionContext context, Action action) =>
+            ExecutionContext.Run(context, _ => action(), null);
 
         [GeneratedRegex(@"^\[(?<timeStamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\] ")]
         private static partial Regex TimeStampRegex();
 
         [GeneratedRegex(@"\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] ")]
         private static partial Regex TimeStampsRegex();
+
+        private static void WriteStep(IIoService ioService, int task, int line) =>
+            ioService.WriteLine($"task {task} line {line}");
     }
 }
