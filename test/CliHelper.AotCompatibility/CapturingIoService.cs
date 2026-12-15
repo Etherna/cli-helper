@@ -38,7 +38,8 @@ namespace Etherna.CliHelper.AotCompatibility
         public string Output => output.ToString();
 
         // Methods.
-        public ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IDisposable BeginPrefix(string prefix) => throw new NotSupportedException();
+        public ConsoleKeyInfo ReadKey(string question, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public string? ReadLine() => null;
         public void Write(string? value) => throw new NotSupportedException();
         public void Write(string? value, bool addTimeStamp) => throw new NotSupportedException();

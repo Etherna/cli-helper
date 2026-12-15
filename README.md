@@ -27,6 +27,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   - [Register the command tree and run it](#register-the-command-tree-and-run-it)
   - [Colors of the help](#colors-of-the-help)
   - [Write the log of a long run](#write-the-log-of-a-long-run)
+  - [Write the log of more tasks at once](#write-the-log-of-more-tasks-at-once)
   - [Configure the services from the args](#configure-the-services-from-the-args)
 - [Supported frameworks](#supported-frameworks)
 - [Building and testing](#building-and-testing)
@@ -83,6 +84,9 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   in green as the errors are in red, the exception explaining an error, and a progress rewritten on its line
   on a terminal and kept whole in a log. The log can go on the standard error, leaving the standard output
   to the data of the program, like results for a script to read.
+- **More tasks at once** — each task declares the prefix of its lines once, and the code writing for it
+  doesn't know it. On a terminal, an area under the log keeps the progress of each task and the question
+  waiting for its answer, while the log goes on above.
 - **Native AOT compatible** — the library is trimming and Native AOT safe, verified on every pull request
   by publishing a native probe application and running it.
 
@@ -429,8 +433,9 @@ here the first Ctrl+C, while a second one ends the process. The key is taken fro
 the io service, which `ConsoleIoService` raises for the Ctrl+C of the console, so a test of the program
 can press it on its own io service. A command stopped by it ends the run with an
 `OperationCanceledException`. A command asking the user for a key hands the token to
-`IoService.ReadKey(cancellationToken)`, so the first Ctrl+C stops the question too, instead of leaving it
-waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the console. A
+`IoService.ReadKey(question, cancellationToken)`, so the first Ctrl+C stops the question too, instead of
+leaving it waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the
+console. A
 line asked with `IoService.ReadLine()` is read until Enter: `Console.ReadLine` can't be stopped.
 
 The program creates the io service, since it writes its own errors too, also when there is no container
@@ -575,8 +580,9 @@ the progress of a long task on a line of its own, ending the line a write left o
 rewrites its line in place, cut to the width of the terminal,
 and the next write of any kind ends the line, leaving the last progress on it; on a redirected output each
 progress is a line, so a log keeps them all. The task writes its last state itself, like the 100%. The
-container holds one io service, which the commands and the services share, so a line written by a command
-ends the progress a service left open; an instance created outside the container doesn't know about it.
+program creates one io service, which the commands and the services share through the container, so a line
+written by a command ends the progress a service left open. More tasks writing their progress at once take a
+line each: see [Write the log of more tasks at once](#write-the-log-of-more-tasks-at-once).
 
 ```csharp
 using Etherna.CliHelper.Services;
@@ -652,6 +658,91 @@ and passes only the data to `jq`, while `tool 2> log.txt` keeps the log in a fil
 included. With the standard output redirected, a progress is cut to the width .NET reads from another
 stream: on Windows the console of the standard error, on Unix the terminal of the standard input with
 .NET 9 or later, and 80 columns when that is redirected too or on .NET 8.
+
+### Write the log of more tasks at once
+
+A program running more tasks at once tells their lines apart with a prefix for each task. The task begins
+it with `BeginPrefix` and ends it disposing the scope it returns: every line written in between starts with
+it, between brackets and after the time stamp, the lines of the log, the errors, the successes, the
+exceptions and the progress, and not the data of the program. The prefix follows the async flow that began
+it, the calls it makes included, as a logging scope does: a service the tasks share writes as before, and
+each of its lines takes the prefix of the task calling it. A prefix begun inside another one follows it,
+like `[video #4] [encode]`. A line a task leaves open, like the `Write("Waiting...")` completed later, is
+never continued by the line of another task.
+
+On a terminal, `ConsoleIoService` keeps an area at its bottom, under the log that scrolls: a line for each
+task with a progress or a line left open, and the question waiting for its answer, last, with the cursor
+after it. A line of the log clears the area, goes above it, and the area is drawn again, so the log of the
+other tasks goes on while a question waits, and their progresses don't overwrite each other. The progress
+of a task is its line of the area: its next write, or the end of its prefix, leaves the last progress in
+the log, as a single progress does. A line a task leaves open stays in the area until the task ends it, and
+goes in the log whole, with the time stamp of its start. The area is cut to the width of the terminal, and
+to its height less a row, telling how many tasks it leaves out. The area needs a terminal interpreting the
+virtual terminal sequences: with the log redirected, on a Windows console not interpreting them, or where
+`TERM` is `dumb` or not set out of Windows, the lines are written as they come, a line left open is ended by
+the line of another task, which starts a line of its own, and a progress rewrites its single line.
+
+`ReadKey(question, cancellationToken)` asks a question and reads the key answering it in one call, so the
+io service knows what to keep in view: on a terminal the question is the last line of the area until the
+answer, and then goes in the log with the key; elsewhere it is a line of the log, ended by the answer. A
+question asked while another one waits is asked after it, and a question canceled by its token ends with no
+answer. The key is read without the echo of the console, which would go on the standard output also with
+the log on the standard error.
+
+```csharp
+using Etherna.CliHelper.Services;
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+// A service uploading more videos at once, each one in a task with its prefix.
+public sealed class VideoUploader(IIoService ioService)
+{
+    public Task UploadAllAsync(int[] videoIds, CancellationToken cancellationToken) =>
+        Task.WhenAll(videoIds.Select(
+            id => Task.Run(() => UploadAsync(id, cancellationToken), cancellationToken)));
+
+    private async Task UploadAsync(int videoId, CancellationToken cancellationToken)
+    {
+        using var prefix = ioService.BeginPrefix($"upload #{videoId}");
+        if (videoId == 3 &&
+            ioService.ReadKey("Buy a postage batch? [Y|n]", cancellationToken).Key == ConsoleKey.N)
+        {
+            ioService.WriteErrorLine("Purchase denied");
+            return;
+        }
+
+        for (var percent = 0; percent <= 100; percent += 25)
+        {
+            ioService.WriteProgress($"Uploading: {percent}%");
+            await Task.Delay(500, cancellationToken);
+        }
+        ioService.WriteSuccessLine("Uploaded");
+    }
+}
+```
+
+On a terminal, while the question waits, the uploads of the other two videos go on in the area, with the
+cursor after the question:
+
+```
+[2026-12-15 16:24:06.664] [upload #1] Uploading: 50%
+[2026-12-15 16:24:06.664] [upload #2] Uploading: 50%
+[2026-12-15 16:24:05.661] [upload #3] Buy a postage batch? [Y|n] _
+```
+
+and once they all end, the log keeps the answered question, the last progress of each upload and its end:
+
+```
+[2026-12-15 16:24:05.661] [upload #3] Buy a postage batch? [Y|n] y
+[2026-12-15 16:24:07.664] [upload #2] Uploading: 100%
+[2026-12-15 16:24:08.167] [upload #2] Uploaded
+[2026-12-15 16:24:07.664] [upload #1] Uploading: 100%
+[2026-12-15 16:24:08.168] [upload #1] Uploaded
+[2026-12-15 16:24:08.984] [upload #3] Uploading: 100%
+[2026-12-15 16:24:09.485] [upload #3] Uploaded
+```
 
 ### Configure the services from the args
 

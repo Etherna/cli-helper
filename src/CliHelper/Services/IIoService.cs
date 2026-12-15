@@ -31,6 +31,10 @@ namespace Etherna.CliHelper.Services
     /// for <see cref="ConsoleIoService"/>): the default stamps a value starting a line of its stream, not one
     /// continuing the line an earlier write on that stream left open, nor an empty one. The colored write and the
     /// exception are never stamped.
+    /// A program running more tasks at once tells their lines apart with a prefix for each task, which the task
+    /// declares once (<see cref="BeginPrefix(string)"/>), and asks a question with the call reading its answer
+    /// (<see cref="ReadKey(string, CancellationToken)"/>), so the io service can keep it in view while the other
+    /// tasks write, as <see cref="ConsoleIoService"/> does on a terminal.
     /// </summary>
     public interface IIoService
     {
@@ -44,14 +48,30 @@ namespace Etherna.CliHelper.Services
 
         // Methods.
         /// <summary>
-        /// Read the next key pressed by the user.
+        /// Begin the prefix of the lines a task writes, until the returned scope is disposed. Every line the task
+        /// writes starts with it, between brackets and after the time stamp (<c>[encode #4] Encoding...</c>): the
+        /// lines of the log, the errors, the successes, the exceptions and the progress, and not the data of the
+        /// program. The prefix follows the async flow that began it, the calls it makes included, as a logging scope
+        /// does: the code writing doesn't know it, and the other tasks don't have it. A prefix begun inside the
+        /// scope of another one follows it (<c>[video #4] [encode] ...</c>).
         /// </summary>
+        /// <param name="prefix">The prefix, on a single line</param>
+        /// <returns>The scope of the prefix, ending it when disposed</returns>
+        /// <exception cref="ArgumentException">The prefix is empty, or on more lines</exception>
+        IDisposable BeginPrefix(string prefix);
+
+        /// <summary>
+        /// Ask a question, and read the key pressed by the user to answer it. The question is a line of the log,
+        /// ended by the answer, and the io service knows it waits, to keep it in view while the other tasks write.
+        /// A question asked while another one waits is asked after it.
+        /// </summary>
+        /// <param name="question">The question, which the answer follows on its line</param>
         /// <param name="cancellationToken">Stops the wait for the key, like the token of the run a command
         /// asks it in</param>
         /// <returns>The pressed key</returns>
         /// <exception cref="OperationCanceledException">The token is canceled before a key is
         /// pressed</exception>
-        ConsoleKeyInfo ReadKey(CancellationToken cancellationToken = default);
+        ConsoleKeyInfo ReadKey(string question, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Read the next line of input.
