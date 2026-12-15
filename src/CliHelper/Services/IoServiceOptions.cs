@@ -15,9 +15,7 @@
 namespace Etherna.CliHelper.Services
 {
     /// <summary>
-    /// The options of the io service, given to
-    /// <see cref="ServiceCollectionExtensions.AddCliHelper{TIoService}"/>, which registers them for the io service
-    /// to receive in its constructor, as <see cref="ConsoleIoService"/> does.
+    /// The options of the io service, given to its constructor, as <see cref="ConsoleIoService"/> takes them.
     /// </summary>
     public sealed class IoServiceOptions
     {

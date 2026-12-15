@@ -433,6 +433,10 @@ can press it on its own io service. A command stopped by it ends the run with an
 waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the console. A
 line asked with `IoService.ReadLine()` is read until Enter: `Console.ReadLine` can't be stopped.
 
+The program creates the io service, since it writes its own errors too, also when there is no container
+yet: the container gives that instance to the commands and the services, so a line written by one ends the
+progress another one left open.
+
 ```csharp
 using Etherna.CliHelper;
 using Etherna.CliHelper.Services;
@@ -440,9 +444,10 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Threading;
 
+var ioService = new ConsoleIoService();
 var services = new ServiceCollection();
 services.AddSingleton(TimeProvider.System);
-services.AddCliHelper<ConsoleIoService>()
+services.AddCliHelper(ioService)
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
             .AddCommand<NowCommand>()
@@ -451,7 +456,6 @@ services.AddCliHelper<ConsoleIoService>()
         .AddCommand<ProfileCommand>());
 
 await using var serviceProvider = services.BuildServiceProvider();
-var ioService = serviceProvider.GetRequiredService<IIoService>();
 
 // The first Ctrl+C cancels the run, a second one ends the process.
 var cancellation = new CancellationTokenSource();
@@ -543,7 +547,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System.Drawing;
 
 var services = new ServiceCollection();
-services.AddCliHelper<ConsoleIoService>(new HelpColors { Header = Color.FromArgb(0x8E, 0x44, 0xAD) })
+services.AddCliHelper(new ConsoleIoService(), new HelpColors { Header = Color.FromArgb(0x8E, 0x44, 0xAD) })
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
             .AddCommand<NowCommand>()
@@ -628,15 +632,14 @@ Redirected to a file, the log keeps every progress:
 [2026-12-03 15:05:59.261] Uploaded 1000 chunks
 ```
 
-A program whose output is a log can stamp its lines by default, instead of asking at every write: it gives
-the options of the io service to `AddCliHelper`, like
-`AddCliHelper<ConsoleIoService>(ioServiceOptions: new IoServiceOptions { IsTimeStampAdded = true })`. The
+A program whose output is a log can stamp its lines by default, instead of asking at every write: it
+creates its io service with the options, like
+`new ConsoleIoService(new IoServiceOptions { IsTimeStampAdded = true })`. The
 writes that don't say then stamp a value starting a line of their stream, the standard output or the
 standard error, and not one continuing a line: `Write("Waiting for the postage batch...")` followed by
 `WriteLine(" done")` is one line with one time stamp, and an empty line stays empty. A write passing
 `false` refuses it, like a banner or a separator, while `true` stamps even inside a line. The help and the
-exceptions are never stamped. An io service the program creates outside the container takes the same
-options: `new ConsoleIoService(ioServiceOptions)`.
+exceptions are never stamped.
 
 A program writing data on the standard output for a script to read, like a JSON line for each result,
 writes its log on the standard error: `new IoServiceOptions { IsLogOnStandardError = true }` moves there
@@ -670,7 +673,7 @@ using System;
 
 var ioService = new ConsoleIoService();
 var services = new ServiceCollection();
-var commands = services.AddCliHelper<ConsoleIoService>()
+var commands = services.AddCliHelper(ioService)
     .AddCommand<ToolCommand>(tool => tool
         .AddCommand<ClockCommand>(clock => clock
             .AddCommand<NowCommand>()

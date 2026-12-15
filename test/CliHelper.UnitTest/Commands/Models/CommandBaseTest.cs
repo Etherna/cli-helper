@@ -619,7 +619,7 @@ namespace Etherna.CliHelper.Commands.Models
             // Setup.
             var services = new ServiceCollection();
             services.AddSingleton<ExecutionRecorder>();
-            services.AddCliHelper<CapturingIoService>()
+            services.AddCliHelper(new CapturingIoService())
                 .AddCommand<EchoCommand>();
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();
@@ -787,7 +787,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             var services = new ServiceCollection();
             services.AddSingleton<ExecutionRecorder>();
-            services.AddCliHelper<CapturingIoService>(helpColors)
+            services.AddCliHelper(new CapturingIoService(), helpColors)
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<ResourceCommand>(resource => resource
                         .AddCommand<FundCommand>()

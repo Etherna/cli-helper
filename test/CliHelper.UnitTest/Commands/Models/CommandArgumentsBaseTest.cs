@@ -736,7 +736,7 @@ namespace Etherna.CliHelper.Commands.Models
         {
             var services = new ServiceCollection();
             services.AddSingleton<ExecutionRecorder>();
-            services.AddCliHelper<CapturingIoService>()
+            services.AddCliHelper(new CapturingIoService())
                 .AddCommand<RootCommand>(root => root
                     .AddCommand<GetCommand>()
                     .AddCommand<PutCommand>()

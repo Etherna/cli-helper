@@ -22,7 +22,6 @@ namespace Etherna.CliHelper.AotCompatibility
 {
     // Records what the commands write, so the probe can check it instead of printing it. The library reports
     // the mistakes of the args with exceptions: nothing writes an error.
-    // It is registered through AddCliHelper<TIoService>, so the container builds it by reflection.
     internal sealed class CapturingIoService : IIoService
     {
         // Fields.
