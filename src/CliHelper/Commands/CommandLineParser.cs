@@ -35,7 +35,7 @@ namespace Etherna.CliHelper.Commands
         /// <param name="startCommandMap">The map of the command the args are parsed from</param>
         /// <param name="args">Input args</param>
         /// <returns>The parsed command line</returns>
-        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
+        /// <exception cref="CommandLineException">The args are not valid, like an unknown command or option, or a
         /// missing argument, or they violate option or argument requirements, all of them listed in the message.
         /// The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
@@ -99,7 +99,7 @@ namespace Etherna.CliHelper.Commands
             // one, and none of the commands of the path is executed when they don't.
             var leafArguments = leafCommandMap.CreateArguments();
             if (leafCommandMap.SubCommandMaps.Any() && leafArguments is null)
-                throw new ArgumentException(commandArgs.Count == 0 ?
+                throw new CommandLineException(commandArgs.Count == 0 ?
                     $"{leafCommandMap.PathNames}: COMMAND is required." :
                     $"{leafCommandMap.PathNames}: '{commandArgs[0]}' is not a valid command.");
 

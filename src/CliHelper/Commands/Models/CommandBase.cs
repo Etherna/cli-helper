@@ -171,7 +171,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// <param name="cancellationToken">The token cancelling the run, handed to every command of the path. The
         /// application owns its source, and decides what cancels it, like Ctrl+C or a timeout</param>
         /// <returns>The task of the run</returns>
-        /// <exception cref="ArgumentException">The args are not valid, like an unknown command or option, or a
+        /// <exception cref="CommandLineException">The args are not valid, like an unknown command or option, or a
         /// missing argument, or they violate option or argument requirements, all of them listed in the message.
         /// The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">A command of the path defines an option name already
@@ -217,14 +217,15 @@ namespace Etherna.CliHelper.Commands.Models
         /// <param name="commandArgs">The args following the commands path, and its options</param>
         /// <param name="cancellationToken">The token cancelling the run, handed to the sub command</param>
         /// <returns>The task of the execution</returns>
-        /// <exception cref="ArgumentException">The args select no sub command (<see cref="IsSubCommandSelected"/>):
-        /// the command args are empty, or they are the arguments of this command</exception>
+        /// <exception cref="CommandLineException">The args select no sub command
+        /// (<see cref="IsSubCommandSelected"/>): the command args are empty, or they are the arguments of this
+        /// command. The message is meant for the user</exception>
         protected async Task ExecuteSubCommandAsync(string[] commandArgs, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(commandArgs);
 
             if (!IsSubCommandSelected)
-                throw new ArgumentException(commandArgs.Length == 0 ?
+                throw new CommandLineException(commandArgs.Length == 0 ?
                     $"{CommandPathNames}: COMMAND is required." :
                     $"{CommandPathNames}: '{commandArgs[0]}' is not a valid command.");
 

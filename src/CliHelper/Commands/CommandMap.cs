@@ -177,7 +177,7 @@ namespace Etherna.CliHelper.Commands
         /// <typeparam name="TCommand">The type of the command the args are parsed from</typeparam>
         /// <param name="args">Input args</param>
         /// <returns>The parsed command line</returns>
-        /// <exception cref="ArgumentException">The args are not valid, or they violate option or argument
+        /// <exception cref="CommandLineException">The args are not valid, or they violate option or argument
         /// requirements, all of them listed in the message. The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">The command type is neither this command nor one below
         /// it, or a command of the path declares options or arguments not valid</exception>

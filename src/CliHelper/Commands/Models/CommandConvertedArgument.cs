@@ -22,7 +22,8 @@ namespace Etherna.CliHelper.Commands.Models
     /// The definition of an argument of a command, with values the application converts, to a type with no
     /// <see cref="IParsable{TSelf}"/> implementation or with a conversion of its own. The conversion runs while
     /// the args are parsed, before any command is executed: an <see cref="ArgumentException"/> it throws for a
-    /// value it can't convert reaches the user like the errors of the library, after the commands path.
+    /// value it can't convert reaches the user as a <see cref="CommandLineException"/>, like the errors of the
+    /// library, after the commands path.
     /// </summary>
     /// <typeparam name="TValue">The type of the converted values</typeparam>
     /// <param name="name">The name, uppercase letters, digits and underscores starting with a letter, like
@@ -80,7 +81,7 @@ namespace Etherna.CliHelper.Commands.Models
             }
             catch (ArgumentException e)
             {
-                throw new ArgumentException($"{commandPathNames}: {e.Message}", e);
+                throw new CommandLineException($"{commandPathNames}: {e.Message}", e);
             }
         }
     }

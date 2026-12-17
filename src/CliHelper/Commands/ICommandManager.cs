@@ -64,7 +64,7 @@ namespace Etherna.CliHelper.Commands
         /// <param name="cancellationToken">The token cancelling the run, handed to every command of the path. The
         /// application owns its source, and decides what cancels it, like Ctrl+C or a timeout</param>
         /// <returns>The task of the execution</returns>
-        /// <exception cref="ArgumentException">A command of the path dispatches to a sub command the args don't
+        /// <exception cref="CommandLineException">A command of the path dispatches to a sub command the args don't
         /// select. The message is meant for the user</exception>
         /// <exception cref="InvalidOperationException">The first command of the path is not registered, or the
         /// command whose help is asked declares options or arguments not valid</exception>

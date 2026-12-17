@@ -112,7 +112,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         /// <param name="commandPathNames">The commands path resolved from the args, starting the error message,
         /// or null when the options are parsed out of a path</param>
-        /// <exception cref="ArgumentException">Some requirements are violated: the message lists all of
+        /// <exception cref="CommandLineException">Some requirements are violated: the message lists all of
         /// them, a line each</exception>
         public void ValidateRequirements(string? commandPathNames)
         {
@@ -122,7 +122,7 @@ namespace Etherna.CliHelper.Commands.Models
                 return;
 
             var errorPrefix = commandPathNames is null ? "" : commandPathNames + ": ";
-            throw new ArgumentException(string.Join(
+            throw new CommandLineException(string.Join(
                 Environment.NewLine,
                 [errorPrefix + "invalid options:", .. optionErrors.Select(e => "  " + e.Message)]));
         }
@@ -145,7 +145,7 @@ namespace Etherna.CliHelper.Commands.Models
             var requiredArgsCount = option.RequiredArgTypes.Count();
             var followingArgsCount = attachedArg is null ? requiredArgsCount : requiredArgsCount - 1;
             if (args.Length - followingArgsIndex < followingArgsCount)
-                throw new ArgumentException(
+                throw new CommandLineException(
                     $"{errorPrefix}{optName} requires {requiredArgsCount} {(requiredArgsCount == 1 ? "arg" : "args")}: " +
                     $"{string.Join(" ", option.ArgNames)}.");
             
@@ -171,12 +171,12 @@ namespace Etherna.CliHelper.Commands.Models
                 
                 // Verify duplicate options.
                 if (owner.ParsedOptions.Any(p => HasName(p.Option, optName)))
-                    throw new ArgumentException($"{errorPrefix}option {optName} is duplicate.");
+                    throw new CommandLineException($"{errorPrefix}option {optName} is duplicate.");
 
                 return (owner, option);
             }
             
-            throw new ArgumentException($"{errorPrefix}'{optName}' is not a valid option.");
+            throw new CommandLineException($"{errorPrefix}'{optName}' is not a valid option.");
         }
 
         private static IEnumerable<string> GetOptionNames(CommandOption option) =>

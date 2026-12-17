@@ -135,7 +135,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// Convert the args of the option found in the args, and keep them. A flag has none. The converter names
         /// each arg as <see cref="ArgNames"/> does.
         /// </summary>
-        /// <exception cref="ArgumentException">An arg can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">An arg can't be converted. The message is meant for the
         /// user</exception>
         private protected virtual void ConvertArgs(string[] args, OptionArgConverter converter) { }
 
@@ -158,7 +158,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         /// <param name="args">The args of the option, one per required type</param>
         /// <param name="converter">The converter of the args, reporting the ones that can't be converted</param>
-        /// <exception cref="ArgumentException">An arg can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">An arg can't be converted. The message is meant for the
         /// user</exception>
         internal void SetFound(string[] args, OptionArgConverter converter)
         {

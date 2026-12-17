@@ -136,7 +136,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Parse the args against the arguments, then verify the requirements.
         /// </summary>
-        /// <exception cref="ArgumentException">An arg is missing, unexpected or not valid, or the values violate
+        /// <exception cref="CommandLineException">An arg is missing, unexpected or not valid, or the values violate
         /// requirements, all of them listed in the message, a line each. The message is meant for the
         /// user</exception>
         internal void ParseArgs(string[] args, string commandPathNames)
@@ -153,7 +153,7 @@ namespace Etherna.CliHelper.Commands.Models
                 {
                     if (argument.IsOptional)
                         break; //only optional arguments follow
-                    throw new ArgumentException($"{commandPathNames}: {argument.Name} is required.");
+                    throw new CommandLineException($"{commandPathNames}: {argument.Name} is required.");
                 }
 
                 foreach (var value in values)
@@ -163,14 +163,14 @@ namespace Etherna.CliHelper.Commands.Models
             }
 
             if (argsIndex < args.Length)
-                throw new ArgumentException($"{commandPathNames}: unexpected argument '{args[argsIndex]}'.");
+                throw new CommandLineException($"{commandPathNames}: unexpected argument '{args[argsIndex]}'.");
 
             // Verify argument requirements.
             var argumentErrors = Requirements.SelectMany(r => r.ValidateArguments(this, parsedArguments)).ToArray();
             if (argumentErrors.Length == 0)
                 return;
 
-            throw new ArgumentException(string.Join(
+            throw new CommandLineException(string.Join(
                 Environment.NewLine,
                 [$"{commandPathNames}: invalid arguments:", .. argumentErrors.Select(e => "  " + e.Message)]));
         }

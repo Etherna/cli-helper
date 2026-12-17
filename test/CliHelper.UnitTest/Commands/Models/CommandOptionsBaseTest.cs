@@ -339,7 +339,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new ArityOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -353,7 +353,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new NamedOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -396,7 +396,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TestOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -432,7 +432,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new TypedOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
 
@@ -453,7 +453,7 @@ namespace Etherna.CliHelper.Commands.Models
 
             // Action and assert.
             var exception = WithItalianCulture(() =>
-                Assert.Throws<ArgumentException>(() => options.ParseArgs(args)));
+                Assert.Throws<CommandLineException>(() => options.ParseArgs(args)));
             Assert.Equal(
                 string.Join(Environment.NewLine, ["invalid options:", .. expectedErrors.Select(error => "  " + error)]),
                 exception.Message);
@@ -466,7 +466,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new RequiringOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(["-c", "0"]));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(["-c", "0"]));
             Assert.Equal(
                 string.Join(
                     Environment.NewLine,
@@ -486,7 +486,7 @@ namespace Etherna.CliHelper.Commands.Models
             var options = new RelatedOptions();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            var exception = Assert.Throws<CommandLineException>(() => options.ParseArgs(args));
             Assert.Equal("invalid options:" + Environment.NewLine + "  " + expectedError, exception.Message);
         }
 

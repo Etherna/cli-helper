@@ -208,12 +208,12 @@ uses the `work` profile. `--` ends the options, and every arg after it is an arg
 with, like a file name starting with a dash. A dash alone and a dash followed by a digit, like the negative
 number `-3`, are arguments, not options.
 
-An arg that can't be converted throws `ArgumentException`, like
+An arg that can't be converted throws `CommandLineException`, like
 `tool greet: 'two' is not valid for --times int32.`. The function of a `CommandConvertedOption<T>` throws
-`ArgumentException` itself for a value it can't convert: it reaches the user like the errors of the library,
-its message after the commands path, while the args are parsed and before any command runs. An option
-property creating a new option on every read, or two options declared on the same line, which leaves their
-order unknown, throw `InvalidOperationException`.
+`ArgumentException` itself for a value it can't convert: it reaches the user as a `CommandLineException`,
+like the errors of the library, its message after the commands path, while the args are parsed and before
+any command runs. An option property creating a new option on every read, or two options declared on the
+same line, which leaves their order unknown, throw `InvalidOperationException`.
 
 The requirements reference the options they are about, so the compiler checks them:
 `RequireOneOfOptionRequirement`, `ExclusiveOptionRequirement`, `ForbiddenOptionRequirement`,
@@ -298,7 +298,7 @@ all the remaining args (`NAME [NAME ...]`), kept in `Values`. The help and the e
 argument by their type, like `HOURS int32`, unless it names them with the same `ValueName` of the options,
 `{ ValueName = "hours" }`, and the help lists the names of an enum under its description.
 
-A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are
+A missing, unexpected or not convertible argument throws `CommandLineException`. Then the requirements are
 verified on every value, before any command runs: `MinValueArgumentRequirement<T>`,
 `MaxValueArgumentRequirement<T>` and `RangeArgumentRequirement<T>`, referencing their argument and
 comparing its converted values like the option ones.
@@ -445,6 +445,7 @@ progress another one left open.
 
 ```csharp
 using Etherna.CliHelper;
+using Etherna.CliHelper.Commands;
 using Etherna.CliHelper.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
@@ -476,7 +477,7 @@ try
     await serviceProvider.GetRequiredService<ToolCommand>().RunAsync(args, cancellation.Token);
     return 0;
 }
-catch (ArgumentException e)
+catch (CommandLineException e)
 {
     ioService.WriteErrorLine(e.Message);
     return 1;
@@ -488,15 +489,18 @@ catch (OperationCanceledException)
 }
 ```
 
-A mistake of the user throws `ArgumentException`, with a message meant for the user: an unknown command
+A mistake of the user throws `CommandLineException`, with a message meant for the user: an unknown command
 or option, a duplicated option, missing or not convertible option args, a missing, unexpected or not
-convertible argument, violated requirements. The message starts with the path of the commands read from
-the args, like `tool clock: 'tomorrow' is not a valid command.`, and lists the violated requirements, all
-of them, a line each. The library writes no error itself: the program prints the message, once, here with
+convertible argument, violated requirements, args selecting no command. The message starts with the path of
+the commands read from the args, like `tool clock: 'tomorrow' is not a valid command.`, and lists the
+violated requirements, all of them, a line each. It doesn't derive from `ArgumentException`, so an
+`ArgumentException` of the run, thrown by a command, a library or .NET, is not taken for a mistake of the
+args, and reaches the user whole; a command throws a `CommandLineException` itself for a mistake of the args
+it finds when it runs. The library writes no error itself: the program prints the message, once, here with
 `WriteErrorLine`, which `ConsoleIoService` writes on the standard error, so `tool greet --times 0 > out.txt`
-leaves `out.txt` empty and shows the error on the terminal. A mistake of the application, like two
-commands of a path defining the same option name, throws `InvalidOperationException` instead: `AddCommand`
-throws it for a command declaring no description, or one of more than one line.
+leaves `out.txt` empty and shows the error on the terminal. A mistake of the application, like two commands
+of a path defining the same option name, throws `InvalidOperationException` instead: `AddCommand` throws it
+for a command declaring no description, or one of more than one line.
 
 ```text
 $ tool
@@ -751,7 +755,7 @@ When a service is configured from an option or an argument, like a client built 
 give, `Parse` reads the args before the container exists: it resolves the path of commands, sets the
 options of every command of the path and the arguments of the last one, and verifies them, with no command
 created. It accepts the options wherever `RunAsync` does, so `tool clock now -p work` gives the profile
-too, and a mistake of the user throws the same `ArgumentException`, once. The application reads what it
+too, and a mistake of the user throws the same `CommandLineException`, once. The application reads what it
 needs with `GetOptions` and `GetArguments`, registers its services, builds the container, and executes the
 parsed command line with `ICommandManager.ExecuteAsync`, which prints the help the args ask for, or creates
 and executes the commands of the path. It takes the cancellation token of the run too, like `RunAsync`.
@@ -787,7 +791,7 @@ try
     await serviceProvider.GetRequiredService<ICommandManager>().ExecuteAsync(commandLine);
     return 0;
 }
-catch (ArgumentException e)
+catch (CommandLineException e)
 {
     ioService.WriteErrorLine(e.Message);
     return 1;

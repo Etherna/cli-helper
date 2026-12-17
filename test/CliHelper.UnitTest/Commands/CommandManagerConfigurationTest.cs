@@ -174,7 +174,7 @@ namespace Etherna.CliHelper.Commands
             var configuration = BuildConfiguration();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(
+            var exception = Assert.Throws<CommandLineException>(
                 () => configuration.Parse<ToolCommand>(args));
             Assert.Equal(expectedMessage, exception.Message);
         }
@@ -186,7 +186,7 @@ namespace Etherna.CliHelper.Commands
             var configuration = BuildConfiguration();
 
             // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(
+            var exception = Assert.Throws<CommandLineException>(
                 () => configuration.Parse<ToolCommand>(["status", "--retries", "0"]));
             Assert.Equal(
                 $"tool status: invalid options:{Environment.NewLine}  --retries has min value 1.",
@@ -222,7 +222,7 @@ namespace Etherna.CliHelper.Commands
             // Assert.
             Assert.Equal([typeof(CopyCommand)], commandLine.CommandPathTypes);
             Assert.True(commandLine.GetOptions<CopyCommandOptions>().Force.IsFound);
-            var exception = Assert.Throws<ArgumentException>(
+            var exception = Assert.Throws<CommandLineException>(
                 () => configuration.Parse<CopyCommand>(["-p", "work", "a.txt"]));
             Assert.Equal("tool copy: '-p' is not a valid option.", exception.Message);
         }

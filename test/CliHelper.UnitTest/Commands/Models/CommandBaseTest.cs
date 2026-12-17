@@ -489,7 +489,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync<ResourceCommand>("fund", "-k", "KEY", "-p", "RES_ID");
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal("root resource fund: '-k' is not a valid option.", result.Exception.Message);
         }
 
@@ -683,7 +683,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync(args);
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
             Assert.False(result.Recorder.RootExecuted);
         }
@@ -702,7 +702,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync(args);
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
             Assert.False(result.Recorder.RootExecuted);
         }
@@ -777,7 +777,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync(args);
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
             Assert.Equal("", result.Io.Error); //reported once, by the exception
             Assert.False(result.Recorder.RootExecuted);
@@ -821,7 +821,7 @@ namespace Etherna.CliHelper.Commands.Models
                 await commandManager.CreateCommand<TCommand>().RunAsync(args);
                 return new RunResult(recorder, io, null);
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (ex is CommandLineException or InvalidOperationException)
             {
                 return new RunResult(recorder, io, ex);
             }
