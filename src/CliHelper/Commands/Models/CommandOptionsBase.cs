@@ -57,7 +57,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         /// <param name="args">Input args</param>
         /// <returns>Found option args counter, the "--" ending them included</returns>
-        /// <exception cref="ArgumentException">The args are not valid options, or they violate requirements,
+        /// <exception cref="CommandLineException">The args are not valid options, or they violate requirements,
         /// all of them listed in the message. The message is meant for the user, and names no commands path:
         /// these options are parsed out of one</exception>
         /// <exception cref="InvalidOperationException">The options are not declared as such, or a requirement

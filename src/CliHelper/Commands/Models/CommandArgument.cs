@@ -125,21 +125,21 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Convert a value of the argument found in the args, and keep it.
         /// </summary>
-        /// <exception cref="ArgumentException">The value can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">The value can't be converted. The message is meant for the
         /// user</exception>
         private protected abstract void ConvertValue(string value, string commandPathNames);
 
         /// <summary>
         /// The error for a value of the argument that can't be converted, a mistake of the user.
         /// </summary>
-        private protected ArgumentException NotConvertible(string value, string commandPathNames) =>
+        private protected CommandLineException NotConvertible(string value, string commandPathNames) =>
             new($"{commandPathNames}: '{value}' is not valid for {Name} {ValueName}.");
 
         // Helpers.
         /// <summary>
         /// Convert a value of the argument found in the args, and keep it.
         /// </summary>
-        /// <exception cref="ArgumentException">The value can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">The value can't be converted. The message is meant for the
         /// user</exception>
         internal void ParseValue(string value, string commandPathNames)
         {

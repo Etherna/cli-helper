@@ -80,7 +80,7 @@ namespace Etherna.CliHelper.AotCompatibility
             Require(exception.Message, "TIMES has min value 1.");
 
             (_, exception) = await RunAsync("tools", "repeat", "two", "hi").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root tools repeat: 'two' is not valid for TIMES int32." })
+            if (exception is not CommandLineException { Message: "root tools repeat: 'two' is not valid for TIMES int32." })
                 throw new InvalidOperationException("An argument not convertible was accepted.", exception);
 
             return "rejected an argument violating its requirement, and one not convertible";
@@ -119,7 +119,7 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
 
             (_, exception) = await RunAsync("greet", "--name", "aot", "--mark", "x").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root greet: 'x' is not a punctuation mark." })
+            if (exception is not CommandLineException { Message: "root greet: 'x' is not a punctuation mark." })
                 throw new InvalidOperationException("An option arg the application can't convert was accepted.", exception);
 
             return "converted an option arg by the application, and rejected one it can't convert";
@@ -133,7 +133,7 @@ namespace Etherna.CliHelper.AotCompatibility
                 throw new InvalidOperationException($"Unexpected output \"{io.Output}\".");
 
             (_, exception) = await RunAsync("greet", "--name", "aot", "--style", "9").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root greet: '9' is not valid for --style greetstyle." })
+            if (exception is not CommandLineException { Message: "root greet: '9' is not valid for --style greetstyle." })
                 throw new InvalidOperationException("An enum option arg not defined was accepted.", exception);
 
             return "converted an enum option arg by its name, and rejected a number not defined";
@@ -152,7 +152,7 @@ namespace Etherna.CliHelper.AotCompatibility
         private static async Task<string> VerifyInvalidCommandAsync()
         {
             var (_, exception) = await RunAsync("unknown").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root: 'unknown' is not a valid command." })
+            if (exception is not CommandLineException { Message: "root: 'unknown' is not a valid command." })
                 throw new InvalidOperationException("Unknown command was not rejected.", exception);
 
             return "rejected an unknown command";
@@ -161,7 +161,7 @@ namespace Etherna.CliHelper.AotCompatibility
         private static async Task<string> VerifyOptionErrorsAsync()
         {
             var (_, exception) = await RunAsync("greet", "--name", "aot", "--times", "two").ConfigureAwait(false);
-            if (exception is not ArgumentException { Message: "root greet: 'two' is not valid for --times int32." })
+            if (exception is not CommandLineException { Message: "root greet: 'two' is not valid for --times int32." })
                 throw new InvalidOperationException("An option arg not convertible was accepted.", exception);
 
             return "rejected an option arg not convertible";
@@ -321,7 +321,7 @@ namespace Etherna.CliHelper.AotCompatibility
 
         // Runs a command alone, registered as the root of its own tree through a type parameter: what it
         // declares is read from the type the application gives, not from one the library names.
-        private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAloneAsync<
+        private static async Task<(CapturingIoService Io, CommandLineException? Exception)> RunAloneAsync<
             [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(
             params string[] args)
             where TCommand : CommandBase
@@ -334,7 +334,7 @@ namespace Etherna.CliHelper.AotCompatibility
         }
 
         // Runs the root command on a fresh container, so every check starts with an empty io.
-        private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAsync(params string[] args)
+        private static async Task<(CapturingIoService Io, CommandLineException? Exception)> RunAsync(params string[] args)
         {
             var services = new ServiceCollection();
             AddCommandTree(services);
@@ -342,7 +342,7 @@ namespace Etherna.CliHelper.AotCompatibility
             return await RunAsync<RootCommand>(services, args).ConfigureAwait(false);
         }
 
-        private static async Task<(CapturingIoService Io, ArgumentException? Exception)> RunAsync<TCommand>(
+        private static async Task<(CapturingIoService Io, CommandLineException? Exception)> RunAsync<TCommand>(
             ServiceCollection services,
             string[] args)
             where TCommand : CommandBase
@@ -356,13 +356,13 @@ namespace Etherna.CliHelper.AotCompatibility
                 await commandManager.CreateCommand<TCommand>().RunAsync(args).ConfigureAwait(false);
                 return (io, null);
             }
-            catch (ArgumentException ex)
+            catch (CommandLineException ex)
             {
                 return (io, ex);
             }
         }
 
-        private static void ThrowIfFailed(ArgumentException? exception)
+        private static void ThrowIfFailed(CommandLineException? exception)
         {
             if (exception is not null)
                 throw new InvalidOperationException($"Command failed: {exception.Message}", exception);

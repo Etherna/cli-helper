@@ -41,8 +41,10 @@ namespace Etherna.CliHelper.Commands.Models
         //   ├── greedy    WORDS..., NAME, variadic before the last argument
         //   ├── foreign   VALUE string, a requirement on an argument of another instance
         //   ├── report    -v/--verbose, FORMAT string, with a help extended by its arguments and its options
-        //   └── remote    NAME string, [FIELD string], its own arguments beside its sub command
-        //       └── add   runs with no args, reading the arguments of its parent
+        //   ├── remote    NAME string, [FIELD string], its own arguments beside its sub command
+        //   │   └── add   runs with no args, reading the arguments of its parent
+        //   └── mirror    NAME string, its own argument beside its sub command, dispatching to it by default
+        //       └── sync  runs with no args
         [CommandDescription("Add a remote", PrintHelpWithNoArgs = false)]
         private sealed class AddCommand(ExecutionRecorder recorder) : CommandBase
         {
@@ -189,6 +191,14 @@ namespace Etherna.CliHelper.Commands.Models
         {
             public CommandArgument<string> Name { get; } = new("NAME", "Name", isOptional: true);
             public CommandArgument<int> Id { get; } = new("ID", "Id");
+        }
+
+        [CommandDescription("Mirror a remote")]
+        private sealed class MirrorCommand : CommandWithArgumentsBase<MirrorCommandArguments>;
+
+        private sealed class MirrorCommandArguments : CommandArgumentsBase
+        {
+            public CommandArgument<string> Name { get; } = new("NAME", "Remote to mirror");
         }
 
         [CommandDescription("Take a number of each floating point type but double")]
@@ -338,6 +348,9 @@ namespace Etherna.CliHelper.Commands.Models
             ExecutionRecorder Recorder,
             CapturingIoService Io,
             Exception? Exception);
+
+        [CommandDescription("Sync a mirror", PrintHelpWithNoArgs = false)]
+        private sealed class SyncCommand : CommandBase;
 
         [CommandDescription("Define an argument name twice")]
         private sealed class TwiceCommand : CommandWithArgumentsBase<TwiceCommandArguments>;
@@ -659,6 +672,19 @@ namespace Etherna.CliHelper.Commands.Models
             Assert.Equal(expectedMessage, result.Exception.Message);
         }
 
+        // A command with arguments of its own, dispatching to its sub command with the default execution, finds
+        // none when the args are its arguments: a mistake of the user, found while the command runs.
+        [Fact]
+        public async Task RunAsyncRejectsArgsSelectingNoSubCommandOfACommandDispatchingToOne()
+        {
+            // Action.
+            var result = await RunAsync("mirror", "origin");
+
+            // Assert.
+            Assert.IsType<CommandLineException>(result.Exception);
+            Assert.Equal("root mirror: 'origin' is not a valid command.", result.Exception.Message);
+        }
+
         [Theory]
         [InlineData(new[] { "put", "2" }, "root put: SOURCE is required.")]
         [InlineData(new[] { "put", "-p", "two", "a" }, "root put: 'two' is not valid for COPIES int32.")]
@@ -679,7 +705,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync(args);
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
             Assert.Null(result.Recorder.CommandArgs);
         }
@@ -692,7 +718,7 @@ namespace Etherna.CliHelper.Commands.Models
             var result = await RunAsync(args);
 
             // Assert.
-            Assert.IsType<ArgumentException>(result.Exception);
+            Assert.IsType<CommandLineException>(result.Exception);
             Assert.Equal(expectedMessage, result.Exception.Message);
             Assert.Equal("", result.Io.Error); //reported once, by the exception
             Assert.Null(result.Recorder.CommandArgs);
@@ -751,7 +777,9 @@ namespace Etherna.CliHelper.Commands.Models
                     .AddCommand<ForeignCommand>()
                     .AddCommand<ReportCommand>()
                     .AddCommand<RemoteCommand>(remote => remote
-                        .AddCommand<AddCommand>()));
+                        .AddCommand<AddCommand>())
+                    .AddCommand<MirrorCommand>(mirror => mirror
+                        .AddCommand<SyncCommand>()));
 
             await using var provider = services.BuildServiceProvider();
             var commandManager = provider.GetRequiredService<ICommandManager>();
@@ -763,7 +791,7 @@ namespace Etherna.CliHelper.Commands.Models
                 await commandManager.CreateCommand<RootCommand>().RunAsync(args);
                 return new RunResult(recorder, io, null);
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            catch (Exception ex) when (ex is CommandLineException or InvalidOperationException)
             {
                 return new RunResult(recorder, io, ex);
             }

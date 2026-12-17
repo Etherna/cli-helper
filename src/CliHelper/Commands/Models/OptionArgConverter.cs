@@ -31,7 +31,7 @@ namespace Etherna.CliHelper.Commands.Models
         // Methods.
         /// <param name="arg">The arg to convert</param>
         /// <param name="argName">The name of the arg, as the help shows it</param>
-        /// <exception cref="ArgumentException">The arg can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">The arg can't be converted. The message is meant for the
         /// user</exception>
         public TArg Convert<TArg>(string arg, string argName)
             where TArg : IParsable<TArg> =>
@@ -41,7 +41,7 @@ namespace Etherna.CliHelper.Commands.Models
 
         /// <param name="arg">The arg to convert</param>
         /// <param name="argName">The name of the arg, as the help shows it</param>
-        /// <exception cref="ArgumentException">The arg can't be converted. The message is meant for the
+        /// <exception cref="CommandLineException">The arg can't be converted. The message is meant for the
         /// user</exception>
         public TEnum ConvertEnum<TEnum>(string arg, string argName)
             where TEnum : struct, Enum =>
@@ -52,7 +52,7 @@ namespace Etherna.CliHelper.Commands.Models
         /// <summary>
         /// Convert an arg with a conversion of the application, which reports the arg it can't convert.
         /// </summary>
-        /// <exception cref="ArgumentException">The arg can't be converted. The message is the one of the
+        /// <exception cref="CommandLineException">The arg can't be converted. The message is the one of the
         /// conversion, after the commands path</exception>
         public TArg ConvertWith<TArg>(string arg, Func<string, TArg> convert)
         {
@@ -62,12 +62,12 @@ namespace Etherna.CliHelper.Commands.Models
             }
             catch (ArgumentException e)
             {
-                throw new ArgumentException(errorPrefix + e.Message, e);
+                throw new CommandLineException(errorPrefix + e.Message, e);
             }
         }
 
         // Helpers.
-        private ArgumentException NotConvertible(string arg, string argName) =>
+        private CommandLineException NotConvertible(string arg, string argName) =>
             new($"{errorPrefix}'{arg}' is not valid for {optName} {argName}.");
     }
 }
