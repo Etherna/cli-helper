@@ -195,11 +195,12 @@ Every option has an optional short name, a long name and a description:
 - a `CommandConvertedOption<T>` requires an arg that the application converts with a function: for a type
   with no `IParsable<T>` implementation, or a conversion of its own.
 
-The help and the errors name an arg by its type, like `--times int32`, unless the option names it: with
-`{ ArgNames = ["count"] }` after its `new(...)`, the help shows `--times count`, and the error
-`'two' is not valid for --times count.`. An option requiring more args names each one,
-`{ ArgNames = ["min", "max"] }`. The names are lowercase letters, digits and dashes. Under an option of an
-enum type the help lists the names of the enum, lowercased, like `level: low, medium, high`.
+The help and the errors name the value of an option by its type, like `--times int32`, unless the option
+names it: with `{ ValueName = "count" }` after its `new(...)`, the help shows `--times count`, and the
+error `'two' is not valid for --times count.`. An option requiring more args names each one with
+`ValueNames`, a tuple like its `Value`: `{ ValueNames = ("min", "max") }`. A flag has no value to name.
+The names are lowercase letters, digits and dashes. Under an option of an enum type the help lists the names of the enum,
+lowercased, like `level: low, medium, high`.
 
 A short name is a dash and a letter, a long name two dashes and letters, digits or dashes. The options of a
 command go anywhere after it in the args, among and after its arguments too: `tool clock later 3 -p work`
@@ -294,7 +295,7 @@ converted to `T` with the invariant culture, and numbers without group separator
 `CommandConvertedOption<T>`. `isOptional` lets an argument be omitted (`[NAME]` in the usage, `Value`
 being then its `defaultValue`), only after the required ones, and `isVariadic` lets the last argument take
 all the remaining args (`NAME [NAME ...]`), kept in `Values`. The help and the errors name the values of an
-argument by their type, like `HOURS int32`, unless it names them like the options do, with
+argument by their type, like `HOURS int32`, unless it names them with the same `ValueName` of the options,
 `{ ValueName = "hours" }`, and the help lists the names of an enum under its description.
 
 A missing, unexpected or not convertible argument throws `ArgumentException`. Then the requirements are

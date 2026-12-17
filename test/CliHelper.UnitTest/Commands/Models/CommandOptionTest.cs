@@ -20,27 +20,26 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionTest
     {
         // Tests.
+        // A dash followed by a digit is a value, like the negative number -3.
+        [Fact]
+        public void ConstructorRejectsADigitAsShortName()
+        {
+            // Action and assert.
+            Assert.Throws<ArgumentException>(() => new CommandOption("-1", "--one", "One"));
+        }
+
         [Theory]
         [InlineData("x")]
         [InlineData("count")]
         [InlineData("file-path")]
         [InlineData("h264")]
-        public void ArgNamesAcceptsLowercaseNames(string argName)
+        public void ValueNameAcceptsLowercaseNames(string valueName)
         {
             // Action.
-            var option = new CommandOption<int>(null, "--times", "Times") { ArgNames = [argName] };
+            var option = new CommandOption<int>(null, "--times", "Times") { ValueName = valueName };
 
             // Assert.
-            Assert.Equal([argName], option.ArgNames);
-        }
-
-        [Fact]
-        public void ArgNamesRejectsANameCountOtherThanTheArgs()
-        {
-            // Action and assert.
-            var exception = Assert.Throws<ArgumentException>(
-                () => new CommandOption<int, int>(null, "--range", "Range") { ArgNames = ["min"] });
-            Assert.Equal("Option --range requires 2 args, not 1 arg names", exception.Message);
+            Assert.Equal(valueName, option.ValueName);
         }
 
         [Theory]
@@ -50,18 +49,34 @@ namespace Etherna.CliHelper.Commands.Models
         [InlineData("-count")]
         [InlineData("file_path")]
         [InlineData("file path")]
-        public void ArgNamesRejectsInvalidNames(string argName)
+        public void ValueNameRejectsInvalidNames(string valueName)
         {
             // Action and assert.
-            Assert.Throws<ArgumentException>(() => new CommandOption<int>(null, "--times", "Times") { ArgNames = [argName] });
+            Assert.Throws<ArgumentException>(() => new CommandOption<int>(null, "--times", "Times") { ValueName = valueName });
         }
 
-        // A dash followed by a digit is a value, like the negative number -3.
+        // The help and the errors read the names of the args.
         [Fact]
-        public void ConstructorRejectsADigitAsShortName()
+        public void ValueNamesNameTheArgsInTheirOrder()
         {
-            // Action and assert.
-            Assert.Throws<ArgumentException>(() => new CommandOption("-1", "--one", "One"));
+            // Action.
+            var two = new CommandOption<int, int>(null, "--two", "Two") { ValueNames = ("a", "b") };
+            var three = new CommandOption<int, int, int>(null, "--three", "Three") { ValueNames = ("a", "b", "c") };
+            var four = new CommandOption<int, int, int, int>(null, "--four", "Four") { ValueNames = ("a", "b", "c", "d") };
+            var five = new CommandOption<int, int, int, int, int>(null, "--five", "Five")
+            {
+                ValueNames = ("a", "b", "c", "d", "e")
+            };
+
+            // Assert.
+            Assert.Equal(("a", "b"), two.ValueNames);
+            Assert.Equal(["a", "b"], two.ArgNames);
+            Assert.Equal(("a", "b", "c"), three.ValueNames);
+            Assert.Equal(["a", "b", "c"], three.ArgNames);
+            Assert.Equal(("a", "b", "c", "d"), four.ValueNames);
+            Assert.Equal(["a", "b", "c", "d"], four.ArgNames);
+            Assert.Equal(("a", "b", "c", "d", "e"), five.ValueNames);
+            Assert.Equal(["a", "b", "c", "d", "e"], five.ArgNames);
         }
     }
 }

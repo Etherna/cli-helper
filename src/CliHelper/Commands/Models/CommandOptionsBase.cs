@@ -85,9 +85,9 @@ namespace Etherna.CliHelper.Commands.Models
         // Protected methods.
         /// <summary>
         /// Append the help of the options to the help of a command, the one declaring them or one below it: a
-        /// header, then every option with its names, the names of the args it requires
-        /// (<see cref="CommandOption.ArgNames"/>) and its description, followed for an arg of an enum type by a
-        /// line listing its values.
+        /// header, then every option with its names, the names of its values
+        /// (<see cref="CommandOption{T1}.ValueName"/>, <see cref="CommandOption{T1, T2}.ValueNames"/>) and its
+        /// description, followed for an arg of an enum type by a line listing its values.
         /// </summary>
         /// <param name="help">The builder of the help</param>
         /// <param name="header">The header introducing the options, naming their command in the help of a

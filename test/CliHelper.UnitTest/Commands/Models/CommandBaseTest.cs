@@ -672,7 +672,7 @@ namespace Etherna.CliHelper.Commands.Models
         [Theory]
         [InlineData(new[] { "-p", "resource", "fund", "RES_ID" }, "root: '-p' is not a valid option.")] //before its command
         [InlineData(new[] { "resource", "fund", "-x", "RES_ID" }, "root resource fund: '-x' is not a valid option.")]
-        [InlineData(new[] { "resource", "fund", "-p", "-k" }, "root resource fund: -k requires 1 args: string.")]
+        [InlineData(new[] { "resource", "fund", "-p", "-k" }, "root resource fund: -k requires 1 arg: string.")]
         [InlineData(new[] { "-i", "resource", "fund", "-i", "-p", "RES_ID" }, "root resource fund: option -i is duplicate.")]
         [InlineData(new[] { "-i", "resource", "fund", "--ignore-update", "-p", "RES_ID" }, "root resource fund: option --ignore-update is duplicate.")]
         [InlineData(new[] { "--retries", "x", "resource", "fund", "-p", "RES_ID" }, "root: 'x' is not valid for --retries int32.")]
