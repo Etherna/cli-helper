@@ -145,7 +145,9 @@ namespace Etherna.CliHelper.Commands.Models
             var requiredArgsCount = option.RequiredArgTypes.Count();
             var followingArgsCount = attachedArg is null ? requiredArgsCount : requiredArgsCount - 1;
             if (args.Length - followingArgsIndex < followingArgsCount)
-                throw new ArgumentException($"{errorPrefix}{optName} requires {requiredArgsCount} args: {string.Join(" ", option.ArgNames)}.");
+                throw new ArgumentException(
+                    $"{errorPrefix}{optName} requires {requiredArgsCount} {(requiredArgsCount == 1 ? "arg" : "args")}: " +
+                    $"{string.Join(" ", option.ArgNames)}.");
             
             // Exec option code.
             var followingArgs = args[followingArgsIndex..(followingArgsIndex + followingArgsCount)];

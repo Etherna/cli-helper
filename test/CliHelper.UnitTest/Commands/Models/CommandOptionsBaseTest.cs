@@ -24,6 +24,25 @@ namespace Etherna.CliHelper.Commands.Models
     public class CommandOptionsBaseTest
     {
         // Internal classes.
+        // One option per count of args, each arg named by its position, so an error tells which arg it names.
+        private sealed class ArityOptions : CommandOptionsBase
+        {
+            public CommandOption<int> One { get; } = new(null, "--one", "One arg") { ValueName = "a" };
+            public CommandOption<int, int> Two { get; } = new(null, "--two", "Two args") { ValueNames = ("a", "b") };
+            public CommandOption<int, int, int> Three { get; } = new(null, "--three", "Three args")
+            {
+                ValueNames = ("a", "b", "c")
+            };
+            public CommandOption<int, int, int, int> Four { get; } = new(null, "--four", "Four args")
+            {
+                ValueNames = ("a", "b", "c", "d")
+            };
+            public CommandOption<int, int, int, int, int> Five { get; } = new(null, "--five", "Five args")
+            {
+                ValueNames = ("a", "b", "c", "d", "e")
+            };
+        }
+
         // Two options from a single helper line, so their order is unknown.
         private sealed class CommonLineOptions : CommandOptionsBase
         {
@@ -74,9 +93,9 @@ namespace Etherna.CliHelper.Commands.Models
         // Options naming their args, beside an enum option keeping the name of its type.
         private sealed class NamedOptions : CommandOptionsBase
         {
-            public CommandEnumOption<Severity> Level { get; } = new("-l", "--level", "Level of the alerts") { ArgNames = ["level"] };
-            public CommandOption<int, int> Range { get; } = new("-r", "--range", "Range of the values") { ArgNames = ["min", "max"] };
-            public CommandConvertedOption<TimeSpan> Ttl { get; } = new(null, "--ttl", "Days to live", ParseDays) { ArgNames = ["days"] };
+            public CommandEnumOption<Severity> Level { get; } = new("-l", "--level", "Level of the alerts") { ValueName = "level" };
+            public CommandOption<int, int> Range { get; } = new("-r", "--range", "Range of the values") { ValueNames = ("min", "max") };
+            public CommandConvertedOption<TimeSpan> Ttl { get; } = new(null, "--ttl", "Days to live", ParseDays) { ValueName = "days" };
             public CommandEnumOption<Severity> Notify { get; } = new(null, "--notify", "Severity to notify");
 
             private static TimeSpan ParseDays(string arg) =>
@@ -299,6 +318,32 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
+        [InlineData(new[] { "--one", "x" }, "'x' is not valid for --one a.")]
+        [InlineData(new[] { "--two", "x", "2" }, "'x' is not valid for --two a.")]
+        [InlineData(new[] { "--two", "1", "x" }, "'x' is not valid for --two b.")]
+        [InlineData(new[] { "--three", "x", "2", "3" }, "'x' is not valid for --three a.")]
+        [InlineData(new[] { "--three", "1", "x", "3" }, "'x' is not valid for --three b.")]
+        [InlineData(new[] { "--three", "1", "2", "x" }, "'x' is not valid for --three c.")]
+        [InlineData(new[] { "--four", "x", "2", "3", "4" }, "'x' is not valid for --four a.")]
+        [InlineData(new[] { "--four", "1", "x", "3", "4" }, "'x' is not valid for --four b.")]
+        [InlineData(new[] { "--four", "1", "2", "x", "4" }, "'x' is not valid for --four c.")]
+        [InlineData(new[] { "--four", "1", "2", "3", "x" }, "'x' is not valid for --four d.")]
+        [InlineData(new[] { "--five", "x", "2", "3", "4", "5" }, "'x' is not valid for --five a.")]
+        [InlineData(new[] { "--five", "1", "x", "3", "4", "5" }, "'x' is not valid for --five b.")]
+        [InlineData(new[] { "--five", "1", "2", "x", "4", "5" }, "'x' is not valid for --five c.")]
+        [InlineData(new[] { "--five", "1", "2", "3", "x", "5" }, "'x' is not valid for --five d.")]
+        [InlineData(new[] { "--five", "1", "2", "3", "4", "x" }, "'x' is not valid for --five e.")]
+        public void ParseArgsNamesEachArgInItsErrors(string[] args, string expectedMessage)
+        {
+            // Setup.
+            var options = new ArityOptions();
+
+            // Action and assert.
+            var exception = Assert.Throws<ArgumentException>(() => options.ParseArgs(args));
+            Assert.Equal(expectedMessage, exception.Message);
+        }
+
+        [Theory]
         [InlineData(new[] { "--level", "urgent" }, "'urgent' is not valid for --level level.")]
         [InlineData(new[] { "--range", "1" }, "--range requires 2 args: min max.")]
         [InlineData(new[] { "--range", "1", "x" }, "'x' is not valid for --range max.")] //the name of the second arg
@@ -340,7 +385,7 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         [Theory]
-        [InlineData(new[] { "-an" }, "-n requires 1 args: string.")]
+        [InlineData(new[] { "-an" }, "-n requires 1 arg: string.")]
         [InlineData(new[] { "-r1" }, "-r requires 2 args: int32 int32.")]
         [InlineData(new[] { "-ax" }, "'-x' is not a valid option.")]
         [InlineData(new[] { "-aa" }, "option -a is duplicate.")]

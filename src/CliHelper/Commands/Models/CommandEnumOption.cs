@@ -47,6 +47,18 @@ namespace Etherna.CliHelper.Commands.Models
         /// The arg converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public TEnum Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The name of the value of the option, as the help and the errors show it, and as the help introduces
+        /// the names of the enum: <c>--level severity</c>, <c>severity: low, medium, high</c>. It is the name of
+        /// the enum type, lowercased, unless the option sets it, as lowercase letters, digits and dashes starting
+        /// with a letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">The name set is not valid</exception>
+        public string ValueName
+        {
+            get => ArgNames[0];
+            init => SetArgNames([value]);
+        }
         CommandOption ICommandOptionArg<TEnum>.CommandOption => this;
         int ICommandOptionArg<TEnum>.Position => 1;
 
@@ -59,6 +71,6 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
-            Value = converter.ConvertEnum<TEnum>(args[0], ArgNames[0]);
+            Value = converter.ConvertEnum<TEnum>(args[0], ValueName);
     }
 }

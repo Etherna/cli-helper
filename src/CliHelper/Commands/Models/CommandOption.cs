@@ -30,17 +30,19 @@ namespace Etherna.CliHelper.Commands.Models
     /// invariant culture, and numbers without group separators. An arg that can't be converted is a mistake of
     /// the user. An option is declared as a property of its <see cref="CommandOptionsBase"/>, holding a single
     /// instance, like <c>public CommandOption Shout { get; } = new("-s", "--shout", "Greet in uppercase");</c>
-    /// The help and the errors name the args of an option by their types, unless the option names them with
-    /// <see cref="ArgNames"/>, like <c>new(null, "--times", "Times to greet") { ArgNames = ["count"] }</c>.
+    /// The help and the errors name the value of an option by its type, unless the option names it with
+    /// <see cref="CommandOption{T1}.ValueName"/>, like
+    /// <c>new(null, "--times", "Times to greet") { ValueName = "count" }</c>, or with
+    /// <see cref="CommandOption{T1, T2}.ValueNames"/>, a name per arg like <c>{ ValueNames = ("min", "max") }</c>,
+    /// for an option requiring more args.
     /// </summary>
     public class CommandOption
     {
         // Fields.
-        private readonly string[] _argNames;
-        private static readonly Regex argNameRegex = new("^[a-z][a-z0-9-]*$");
         private static readonly Regex longNameRegex = new("^--[A-Za-z0-9-]+$");
         // A dash followed by a digit is a value, like the negative number "-3": no short name is a digit.
         private static readonly Regex shortNameRegex = new("^-[A-Za-z]$");
+        private static readonly Regex valueNameRegex = new("^[a-z][a-z0-9-]*$");
 
         // Constructors.
         /// <summary>
@@ -77,7 +79,7 @@ namespace Etherna.CliHelper.Commands.Models
             if (!longNameRegex.IsMatch(longName))
                 throw new ArgumentException("Invalid long option name");
 
-            _argNames = [.. requiredArgTypes.Select(t => t.Name.ToLowerInvariant())];
+            ArgNames = [.. requiredArgTypes.Select(t => t.Name.ToLowerInvariant())];
             DeclarationFilePath = declarationFilePath;
             DeclarationLine = declarationLine;
             Description = description;
@@ -87,29 +89,6 @@ namespace Etherna.CliHelper.Commands.Models
         }
 
         // Properties.
-        /// <summary>
-        /// The names of the args the option requires, one per arg, in their order, as the help and the errors
-        /// show them: <c>--times count</c>, <c>'two' is not valid for --times count.</c> They are the names of
-        /// the types of the args, lowercased, unless the option sets them, as lowercase letters, digits and dashes
-        /// starting with a letter.
-        /// </summary>
-        /// <exception cref="ArgumentException">The names set are not one per arg, or a name is not
-        /// valid</exception>
-        public IReadOnlyList<string> ArgNames
-        {
-            get => _argNames;
-            init
-            {
-                ArgumentNullException.ThrowIfNull(value);
-                if (value.Count != _argNames.Length)
-                    throw new ArgumentException(
-                        $"Option {LongName} requires {_argNames.Length} args, not {value.Count} arg names");
-                if (!value.All(argNameRegex.IsMatch))
-                    throw new ArgumentException("Invalid arg name");
-
-                _argNames = [.. value];
-            }
-        }
         /// <summary>
         /// The description of the option, in the help.
         /// </summary>
@@ -138,6 +117,11 @@ namespace Etherna.CliHelper.Commands.Models
         /// </summary>
         internal virtual IReadOnlyList<string>? AllowedArgValues => null;
         /// <summary>
+        /// The names of the args the option requires, one per arg, in their order, as the help and the errors
+        /// show them: the names of the values of the option, none for a flag.
+        /// </summary>
+        internal IReadOnlyList<string> ArgNames { get; private set; }
+        /// <summary>
         /// The file declaring the option.
         /// </summary>
         internal string DeclarationFilePath { get; }
@@ -154,6 +138,19 @@ namespace Etherna.CliHelper.Commands.Models
         /// <exception cref="ArgumentException">An arg can't be converted. The message is meant for the
         /// user</exception>
         private protected virtual void ConvertArgs(string[] args, OptionArgConverter converter) { }
+
+        /// <summary>
+        /// Set the names of the args, from the names the option gives to its values.
+        /// </summary>
+        /// <param name="argNames">The names, one per arg, in their order</param>
+        /// <exception cref="ArgumentException">A name is not valid</exception>
+        private protected void SetArgNames(IReadOnlyList<string> argNames)
+        {
+            if (!argNames.All(valueNameRegex.IsMatch))
+                throw new ArgumentException("Invalid value name");
+
+            ArgNames = argNames;
+        }
 
         // Helpers.
         /// <summary>
@@ -197,12 +194,23 @@ namespace Etherna.CliHelper.Commands.Models
         /// The arg converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public T1? Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The name of the value of the option, as the help and the errors show it: <c>--times count</c>,
+        /// <c>'two' is not valid for --times count.</c> It is the name of its type, lowercased, unless the option
+        /// sets it, as lowercase letters, digits and dashes starting with a letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">The name set is not valid</exception>
+        public string ValueName
+        {
+            get => ArgNames[0];
+            init => SetArgNames([value]);
+        }
         CommandOption ICommandOptionArg<T1>.CommandOption => this;
         int ICommandOptionArg<T1>.Position => 1;
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
-            Value = converter.Convert<T1>(args[0], ArgNames[0]);
+            Value = converter.Convert<T1>(args[0], ValueName);
     }
 
     /// <summary>
@@ -247,12 +255,24 @@ namespace Etherna.CliHelper.Commands.Models
         /// The args converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public (T1?, T2?) Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The names of the values of the option, one per arg, in their order, as the help and the errors show
+        /// them: <c>--range min max</c>, <c>'x' is not valid for --range max.</c> They are the names of their
+        /// types, lowercased, unless the option sets them, as lowercase letters, digits and dashes starting with a
+        /// letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">A name set is not valid</exception>
+        public (string, string) ValueNames
+        {
+            get => (ArgNames[0], ArgNames[1]);
+            init => SetArgNames([value.Item1, value.Item2]);
+        }
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
             Value = (
-                converter.Convert<T1>(args[0], ArgNames[0]),
-                converter.Convert<T2>(args[1], ArgNames[1]));
+                converter.Convert<T1>(args[0], ValueNames.Item1),
+                converter.Convert<T2>(args[1], ValueNames.Item2));
     }
 
     /// <summary>
@@ -303,13 +323,25 @@ namespace Etherna.CliHelper.Commands.Models
         /// The args converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public (T1?, T2?, T3?) Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The names of the values of the option, one per arg, in their order, as the help and the errors show
+        /// them: <c>--range min max</c>, <c>'x' is not valid for --range max.</c> They are the names of their
+        /// types, lowercased, unless the option sets them, as lowercase letters, digits and dashes starting with a
+        /// letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">A name set is not valid</exception>
+        public (string, string, string) ValueNames
+        {
+            get => (ArgNames[0], ArgNames[1], ArgNames[2]);
+            init => SetArgNames([value.Item1, value.Item2, value.Item3]);
+        }
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
             Value = (
-                converter.Convert<T1>(args[0], ArgNames[0]),
-                converter.Convert<T2>(args[1], ArgNames[1]),
-                converter.Convert<T3>(args[2], ArgNames[2]));
+                converter.Convert<T1>(args[0], ValueNames.Item1),
+                converter.Convert<T2>(args[1], ValueNames.Item2),
+                converter.Convert<T3>(args[2], ValueNames.Item3));
     }
 
     /// <summary>
@@ -366,14 +398,26 @@ namespace Etherna.CliHelper.Commands.Models
         /// The args converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public (T1?, T2?, T3?, T4?) Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The names of the values of the option, one per arg, in their order, as the help and the errors show
+        /// them: <c>--range min max</c>, <c>'x' is not valid for --range max.</c> They are the names of their
+        /// types, lowercased, unless the option sets them, as lowercase letters, digits and dashes starting with a
+        /// letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">A name set is not valid</exception>
+        public (string, string, string, string) ValueNames
+        {
+            get => (ArgNames[0], ArgNames[1], ArgNames[2], ArgNames[3]);
+            init => SetArgNames([value.Item1, value.Item2, value.Item3, value.Item4]);
+        }
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
             Value = (
-                converter.Convert<T1>(args[0], ArgNames[0]),
-                converter.Convert<T2>(args[1], ArgNames[1]),
-                converter.Convert<T3>(args[2], ArgNames[2]),
-                converter.Convert<T4>(args[3], ArgNames[3]));
+                converter.Convert<T1>(args[0], ValueNames.Item1),
+                converter.Convert<T2>(args[1], ValueNames.Item2),
+                converter.Convert<T3>(args[2], ValueNames.Item3),
+                converter.Convert<T4>(args[3], ValueNames.Item4));
     }
 
     /// <summary>
@@ -436,14 +480,26 @@ namespace Etherna.CliHelper.Commands.Models
         /// The args converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public (T1?, T2?, T3?, T4?, T5?) Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The names of the values of the option, one per arg, in their order, as the help and the errors show
+        /// them: <c>--range min max</c>, <c>'x' is not valid for --range max.</c> They are the names of their
+        /// types, lowercased, unless the option sets them, as lowercase letters, digits and dashes starting with a
+        /// letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">A name set is not valid</exception>
+        public (string, string, string, string, string) ValueNames
+        {
+            get => (ArgNames[0], ArgNames[1], ArgNames[2], ArgNames[3], ArgNames[4]);
+            init => SetArgNames([value.Item1, value.Item2, value.Item3, value.Item4, value.Item5]);
+        }
 
         // Protected helpers.
         private protected override void ConvertArgs(string[] args, OptionArgConverter converter) =>
             Value = (
-                converter.Convert<T1>(args[0], ArgNames[0]),
-                converter.Convert<T2>(args[1], ArgNames[1]),
-                converter.Convert<T3>(args[2], ArgNames[2]),
-                converter.Convert<T4>(args[3], ArgNames[3]),
-                converter.Convert<T5>(args[4], ArgNames[4]));
+                converter.Convert<T1>(args[0], ValueNames.Item1),
+                converter.Convert<T2>(args[1], ValueNames.Item2),
+                converter.Convert<T3>(args[2], ValueNames.Item3),
+                converter.Convert<T4>(args[3], ValueNames.Item4),
+                converter.Convert<T5>(args[4], ValueNames.Item5));
     }
 }

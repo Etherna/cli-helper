@@ -48,6 +48,17 @@ namespace Etherna.CliHelper.Commands.Models
         /// The arg converted, when the option is found in the args, otherwise the default value.
         /// </summary>
         public TValue? Value { get; private set; } = defaultValue;
+        /// <summary>
+        /// The name of the value of the option, as the help shows it, <c>--ttl days</c>, and the error for a
+        /// missing arg. It is the name of its type, lowercased, unless the option sets it, as lowercase letters,
+        /// digits and dashes starting with a letter.
+        /// </summary>
+        /// <exception cref="ArgumentException">The name set is not valid</exception>
+        public string ValueName
+        {
+            get => ArgNames[0];
+            init => SetArgNames([value]);
+        }
         CommandOption ICommandOptionArg<TValue>.CommandOption => this;
         int ICommandOptionArg<TValue>.Position => 1;
 
