@@ -714,6 +714,25 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expectedError, error.ToString());
         }
 
+        // The lines a value ends go in the log, and what follows the last of them is the line of the task in the area.
+        [Fact]
+        public void WriteMethodsKeepInTheAreaTheLastLineOfAValue()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var uploadTask = BeginTask(ioService, "upload #3").Context;
+            var downloadTask = BeginTask(ioService, "download #5").Context;
+            RunIn(downloadTask, () => ioService.WriteProgress("5%"));
+
+            // Action.
+            RunIn(uploadTask, () => ioService.Write("Batch found\nChunks created\nUploading..."));
+
+            // Assert.
+            Assert.Equal(
+                ["[upload #3] Batch found", "Chunks created", "[download #5] 5%", "Uploading..."],
+                RenderScreen(output.ToString()).Rows);
+        }
+
         // A line a task leaves open is its line of the area, while the lines of the other tasks go in the log, and
         // goes in the log whole when the task ends it.
         [Fact]
@@ -739,7 +758,8 @@ namespace Etherna.CliHelper.Services
                 RenderScreen(output.ToString()).Rows);
         }
 
-        // A log: a line continued by a later write, an error with the exception explaining it, an empty line.
+        // A log: a line continued by a later write, an error with the exception explaining it, an empty line, a
+        // value ending its line by itself.
         [Fact]
         public void WriteMethodsStampByDefaultOnlyTheLinesTheyStart()
         {
@@ -753,10 +773,13 @@ namespace Etherna.CliHelper.Services
             ioService.WriteLine(" done");
             ioService.WriteLine();
             ioService.WriteSuccessLine("uploaded");
+            ioService.Write("pinned\n");
+            ioService.Write("imported");
 
             // Assert.
             Assert.Equal(
-                "[ts] Waiting... done" + Environment.NewLine + Environment.NewLine + "[ts] uploaded" + Environment.NewLine,
+                "[ts] Waiting... done" + Environment.NewLine + Environment.NewLine + "[ts] uploaded" + Environment.NewLine +
+                "[ts] pinned\n[ts] imported",
                 TimeStampsRegex().Replace(output.ToString(), "[ts] "));
             Assert.Equal(
                 "[ts] failure" + Environment.NewLine + "InvalidOperationException: cause" + Environment.NewLine,
