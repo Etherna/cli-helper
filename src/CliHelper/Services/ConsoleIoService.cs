@@ -928,7 +928,7 @@ namespace Etherna.CliHelper.Services
         /// closes it, and an empty one leaves it as it was.
         /// </summary>
         private static bool IsLineLeftOpen(string? value, bool wasLineOpen) =>
-            string.IsNullOrEmpty(value) ? wasLineOpen : !value.EndsWith('\n');
+            string.IsNullOrEmpty(value) ? wasLineOpen : value[^1] != '\n';
 
         /// <summary>
         /// Whether a stream is shown on the terminal of the area: the stream of the log, or the other one when it
@@ -982,7 +982,7 @@ namespace Etherna.CliHelper.Services
                 value = AddTimeStamp(value);
 
             var text = areaLine?.Text + colorize(value) + (isLineEnded ? "\n" : null);
-            var lineEnd = text.LastIndexOf('\n');
+            var lineEnd = text.AsSpan().LastIndexOf('\n');
             if (lineEnd >= 0)
                 WriteLogLine(text[..lineEnd]);
 

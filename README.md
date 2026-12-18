@@ -1,7 +1,7 @@
 # Cli Helper
 
 [![Etherna.CliHelper on NuGet](https://img.shields.io/nuget/v/Etherna.CliHelper?label=Etherna.CliHelper)](https://www.nuget.org/packages/Etherna.CliHelper/)
-[![Target frameworks](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010-512BD4)](#supported-frameworks)
+[![Target frameworks](https://img.shields.io/badge/.NET-10%20%7C%2011-512BD4)](#supported-frameworks)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL--3.0-blue)](https://github.com/Etherna/cli-helper/blob/main/COPYING.LESSER)
 
 **Cli Helper** is a .NET library to build command line applications as a tree of commands. Every command
@@ -661,8 +661,8 @@ them, like `ioService.WriteDataLine(JsonSerializer.Serialize(result))`, never st
 written that way, so `tool --help | less` still pages it. `tool | jq .` then shows the log on the terminal
 and passes only the data to `jq`, while `tool 2> log.txt` keeps the log in a file, every progress
 included. With the standard output redirected, a progress is cut to the width .NET reads from another
-stream: on Windows the console of the standard error, on Unix the terminal of the standard input with
-.NET 9 or later, and 80 columns when that is redirected too or on .NET 8.
+stream: on Windows the console of the standard error, on Unix the terminal of the standard input, and 80
+columns when that is redirected too.
 
 ### Write the log of more tasks at once
 
@@ -811,7 +811,7 @@ and the services they depend on, are created, so the root sets from its options 
 
 ## Supported frameworks
 
-The library multi-targets **.NET 8, 9 and 10**. Install it into any project on a compatible framework.
+The library multi-targets **.NET 10 and 11**. Install it into any project on a compatible framework.
 
 ## Building and testing
 
@@ -824,7 +824,7 @@ dotnet test    CliHelper.sln -c Release   # runs the xUnit test project
 
 # Native AOT gate: publish the probe, then run its native binary
 dotnet publish test/CliHelper.AotCompatibility/CliHelper.AotCompatibility.csproj -c Release -r linux-x64
-./test/CliHelper.AotCompatibility/bin/Release/net10.0/linux-x64/publish/CliHelper.AotCompatibility
+./test/CliHelper.AotCompatibility/bin/Release/net11.0/linux-x64/publish/CliHelper.AotCompatibility
 ```
 
 `TreatWarningsAsErrors=true` and `AnalysisMode=AllEnabledByDefault` are enabled on the library, so
