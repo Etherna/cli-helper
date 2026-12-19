@@ -281,7 +281,7 @@ namespace Etherna.CliHelper.Services
 
         [Theory]
         [InlineData(0x00, 0xAA, 0xBE, ConsoleColor.DarkCyan)]
-        [InlineData(0x32, 0x88, 0xC6, ConsoleColor.DarkCyan)]
+        [InlineData(0xB8, 0x70, 0x14, ConsoleColor.DarkYellow)]
         [InlineData(0xFF, 0xFF, 0xFF, ConsoleColor.White)]
         public void GetNearestConsoleColorMeasuresOnTheWindowsConsoleScheme(
             int red,
@@ -297,7 +297,7 @@ namespace Etherna.CliHelper.Services
         }
 
         [Theory]
-        [InlineData(0x32, 0x88, 0xC6, 68)]  //levels 95, 135, 215 of the cube
+        [InlineData(0xB8, 0x70, 0x14, 130)] //levels 175, 95, 0 of the cube
         [InlineData(0x00, 0xAA, 0xBE, 37)]  //levels 0, 175, 175 of the cube
         [InlineData(0xFF, 0x00, 0x00, 196)]
         [InlineData(0x00, 0x00, 0x00, 16)]  //the cube holds black and white

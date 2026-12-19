@@ -26,19 +26,20 @@ namespace Etherna.CliHelper.Commands
     {
         // Properties.
         /// <summary>
-        /// The colors of the library: the headers azure, darkened to read on a light background and on a dark
-        /// one, and the names the Etherna cyan.
+        /// The colors of the library: the headers the Etherna cyan, and the names amber, of a luminance that reads
+        /// on a light background and on a dark one, and of a hue far from the cyan, also for a color blind user.
         /// </summary>
         public static HelpColors Default { get; } = new();
         /// <summary>
-        /// The color of the section headers, like <c>Usage:</c> and <c>Options:</c>. Azure #3288C6 by default.
+        /// The color of the section headers, like <c>Usage:</c> and <c>Options:</c>. Etherna cyan
+        /// #00AABE by default.
         /// </summary>
-        public Color? Header { get; init; } = Color.FromArgb(0x32, 0x88, 0xC6);
+        public Color? Header { get; init; } = Color.FromArgb(0x00, 0xAA, 0xBE);
         /// <summary>
         /// The color of the names the user types: the commands path heading the help, the sub commands, the
-        /// aliases and the options. Etherna cyan #00AABE by default.
+        /// aliases and the options. Amber #B87014 by default.
         /// </summary>
-        public Color? Name { get; init; } = Color.FromArgb(0x00, 0xAA, 0xBE);
+        public Color? Name { get; init; } = Color.FromArgb(0xB8, 0x70, 0x14);
         /// <summary>
         /// No color: the whole help in the color of the terminal.
         /// </summary>

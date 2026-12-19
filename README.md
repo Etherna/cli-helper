@@ -543,11 +543,12 @@ tool clock: 'tomorrow' is not a valid command.
 
 ### Colors of the help
 
-The help colors its section headers, like `Usage:` and `Options:`, in azure `#3288C6`, and the names the
-user types, the commands path heading it, the sub commands, the aliases and the options, in the Etherna cyan
-`#00AABE`. The rest is in the color of the terminal. The azure is darkened to read on a light terminal and
-on a dark one. `AddCliHelper` takes other colors: a property left out keeps its default color, a null
-one leaves its text in the color of the terminal, and `HelpColors.None` colors nothing.
+The help colors its section headers, like `Usage:` and `Options:`, in the Etherna cyan `#00AABE`, and
+the names the user types, the commands path heading it, the sub commands, the aliases and the options, in
+amber `#B87014`. The rest is in the color of the terminal. The amber reads on a light terminal and on a dark
+one, and stays apart from the cyan also for a color blind user and on a terminal of 16 colors. `AddCliHelper`
+takes other colors: a property left out keeps its default color, a null one leaves its text in the color of
+the terminal, and `HelpColors.None` colors nothing.
 
 ```csharp
 using Etherna.CliHelper;
