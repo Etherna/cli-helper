@@ -32,8 +32,9 @@ namespace Etherna.CliHelper.Services
     /// continuing the line an earlier write on that stream left open, nor an empty one. The colored write and the
     /// exception are never stamped.
     /// A program running more tasks at once tells their lines apart with a prefix for each task, which the task
-    /// declares once (<see cref="BeginPrefix(string)"/>), and asks a question with the call reading its answer
-    /// (<see cref="ReadKey(string, CancellationToken)"/>), so the io service can keep it in view while the other
+    /// declares once (<see cref="BeginPrefix(string)"/>), and asks a question with the call reading its answer, a
+    /// key (<see cref="ReadKey(string, CancellationToken)"/>) or a line of text
+    /// (<see cref="ReadLine(string, CancellationToken)"/>), so the io service can keep it in view while the other
     /// tasks write, as <see cref="ConsoleIoService"/> does on a terminal.
     /// </summary>
     public interface IIoService
@@ -74,10 +75,17 @@ namespace Etherna.CliHelper.Services
         ConsoleKeyInfo ReadKey(string question, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Read the next line of input.
+        /// Ask a question, and read the line of text the user answers it with. The question is a line of the log,
+        /// ended by the answer, and the io service knows it waits, to keep it in view while the other tasks write.
+        /// A question asked while another one waits is asked after it.
         /// </summary>
+        /// <param name="question">The question, which the answer follows on its line</param>
+        /// <param name="cancellationToken">Stops the wait for the line, like the token of the run a command
+        /// asks it in</param>
         /// <returns>The line read, or null when no more input is available</returns>
-        string? ReadLine();
+        /// <exception cref="OperationCanceledException">The token is canceled before the line is
+        /// ended</exception>
+        string? ReadLine(string question, CancellationToken cancellationToken = default);
 
         /// <summary>
         /// Write a value to the output, starting with the time stamp as the io service does by default: see

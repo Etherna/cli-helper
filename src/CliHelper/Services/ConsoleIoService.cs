@@ -20,6 +20,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace Etherna.CliHelper.Services
 {
@@ -38,8 +39,9 @@ namespace Etherna.CliHelper.Services
     /// elsewhere. It is written in no color on a redirected stream, and when <c>NO_COLOR</c> is set or
     /// <c>TERM</c> is <c>dumb</c>; on the standard error, neither on a Windows console not interpreting the virtual
     /// terminal sequences.
-    /// A key is read waiting for the token it is given, which <see cref="Console.ReadKey()"/> takes none of: the
-    /// key is awaited polling the console.
+    /// The answer to a question is read waiting for the token it is given, which <see cref="Console.ReadKey()"/> and
+    /// <see cref="Console.ReadLine()"/> take none of: the keys are awaited polling the console, and a line of text
+    /// is edited here as they come.
     /// The successes are in dark green, as the errors are in dark red, and an exception is written on the
     /// standard error, uncolored. The state of the lines and the lock serializing the writes are of the instance:
     /// the program creates a single one, and gives it to <see cref="ServiceCollectionExtensions.AddCliHelper"/> for
@@ -98,6 +100,7 @@ namespace Etherna.CliHelper.Services
         // Fields.
         private readonly List<AreaLine> areaLines = []; //the lines of the tasks in the area, in the order they came
         private string? askedQuestion; //the question waiting for its answer, the last line of the area
+        private (string Text, int CursorIndex) askedQuestionText = ("", 0); //the text typed so far after the question, and the cursor in it
 
         // The codes of the sequences setting the foreground to a ConsoleColor, by its value: the ones .NET writes
         // on a terminal of 256 colors, 30 to 37 for the dark colors and 90 to 97 for the bright ones.
@@ -128,6 +131,7 @@ namespace Etherna.CliHelper.Services
         private readonly AsyncLocal<PrefixScope?> currentPrefixScope = new();
         private readonly List<int> drawnAreaLengths = []; //the columns of each line of the area drawn, none when it isn't
         private int drawnAreaWidth; //the width of the terminal when the area was drawn
+        private int drawnQuestionLength; //the length of the question drawn again with its text on a terminal with no area, 0 when it isn't
         private readonly ConsoleColorDepth errorColorDepth;
         private PrefixScope? errorLineScope; //the prefix scope of the write that left open the line of the standard error
         private readonly Func<int> getWindowHeight;
@@ -143,6 +147,7 @@ namespace Etherna.CliHelper.Services
         private readonly IoServiceOptions options;
         private readonly ConsoleColorDepth outputColorDepth;
         private PrefixScope? outputLineScope; //the prefix scope of the write that left open the line of the standard output
+        private Task<string?>? pendingInputLine; //the read of a redirected input a canceled question left waiting, for the next one
         private int? progressLength; //the length of the progress line open on a terminal with no area, null with none open
 
         private static readonly Lazy<ConsoleColorDepth> standardErrorColorDepth = new(() => GetColorDepth(
@@ -289,8 +294,30 @@ namespace Etherna.CliHelper.Services
                 () => Console.ReadKey(true),
                 cancellationToken);
 
-        /// <inheritdoc />
-        public string? ReadLine() => Console.ReadLine();
+        /// <summary>
+        /// Ask a question on the stream of the log, and read the line of text answering it. The question is written
+        /// as the one of <see cref="ReadKey(string, CancellationToken)"/>, in the area too, and the text is shown
+        /// after it as the user types it, scrolling the line when it is longer than the terminal. The keys are read
+        /// one at a time, without the echo of the console, since <see cref="Console.ReadLine()"/> takes no token:
+        /// the text is edited with the arrows, Home, End, Backspace and Delete, and Enter ends it. With the log
+        /// redirected, the text isn't shown while it is typed.
+        /// On a redirected input the answer is its next line. A read that a canceled question leaves waiting there
+        /// can't be stopped: the next question takes its line, so none is lost.
+        /// </summary>
+        /// <param name="question">The question, which the answer follows on its line</param>
+        /// <param name="cancellationToken">Stops the wait for the line, like the token of the run a command
+        /// asks it in, and the wait for a question asked before to be answered</param>
+        /// <returns>The line read, or null when the input has ended: a redirected one with no more lines, or Ctrl+D
+        /// (Ctrl+Z on Windows) pressed with no text</returns>
+        /// <exception cref="OperationCanceledException">The token is canceled before the line is ended</exception>
+        public string? ReadLine(string question, CancellationToken cancellationToken = default) =>
+            ReadLine(
+                question,
+                Console.IsInputRedirected,
+                () => Console.KeyAvailable,
+                () => Console.ReadKey(true),
+                Console.ReadLine,
+                cancellationToken);
 
         /// <inheritdoc />
         public void Write(string? value) =>
@@ -599,8 +626,7 @@ namespace Etherna.CliHelper.Services
         }
 
         /// <summary>
-        /// Ask a question, and read the key answering it: see <see cref="ReadKey(string, CancellationToken)"/>. A
-        /// question asked while another one waits for its answer is asked after it.
+        /// Ask a question, and read the key answering it: see <see cref="ReadKey(string, CancellationToken)"/>.
         /// </summary>
         /// <param name="question">The question</param>
         /// <param name="isInputRedirected">Whether the standard input is redirected</param>
@@ -612,6 +638,82 @@ namespace Etherna.CliHelper.Services
             bool isInputRedirected,
             Func<bool> isKeyAvailable,
             Func<ConsoleKeyInfo> readKey,
+            CancellationToken cancellationToken) =>
+            AskQuestion(
+                question,
+                _ => ReadKey(isInputRedirected, isKeyAvailable, readKey, cancellationToken),
+                key => char.IsControl(key.KeyChar) ? null : key.KeyChar.ToString(),
+                cancellationToken);
+
+        /// <summary>
+        /// Ask a question, and read the line of text answering it: see
+        /// <see cref="ReadLine(string, CancellationToken)"/>.
+        /// </summary>
+        /// <param name="question">The question</param>
+        /// <param name="isInputRedirected">Whether the standard input is redirected</param>
+        /// <param name="isKeyAvailable">Reads whether a key is waiting to be read</param>
+        /// <param name="readKey">Reads a key, waiting for it, without echoing it</param>
+        /// <param name="readInputLine">Reads the next line of a redirected input, waiting for it</param>
+        /// <param name="cancellationToken">Stops the wait for the line, and for the question asked before</param>
+        internal string? ReadLine(
+            string question,
+            bool isInputRedirected,
+            Func<bool> isKeyAvailable,
+            Func<ConsoleKeyInfo> readKey,
+            Func<string?> readInputLine,
+            CancellationToken cancellationToken) =>
+            AskQuestion(
+                question,
+                scope =>
+                {
+                    if (isInputRedirected)
+                    {
+                        pendingInputLine ??= Task.Run(readInputLine, CancellationToken.None);
+                        Task.WaitAny([pendingInputLine], cancellationToken);
+                        var inputLine = pendingInputLine;
+                        pendingInputLine = null;
+                        return inputLine.GetAwaiter().GetResult();
+                    }
+
+                    var editor = new LineEditor();
+                    while (true)
+                    {
+                        editor.Press(ReadKey(false, isKeyAvailable, readKey, cancellationToken));
+
+                        //the keys already there, like the ones of a pasted text, are shown at once
+                        while (!editor.IsEnded && isKeyAvailable())
+                            editor.Press(readKey());
+
+                        if (editor.IsEnded)
+                            return editor.IsInputEnded ? null : editor.Text;
+
+                        lock (writeLock)
+                        {
+                            askedQuestionText = (GetShownText(editor.Text), editor.CursorIndex);
+                            RedrawQuestion(scope);
+                        }
+                    }
+                },
+                line => line is null ? null : GetShownText(line),
+                cancellationToken);
+
+        private static string AddTimeStamp(string? value) =>
+            string.Create(CultureInfo.InvariantCulture, $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] {value}");
+
+        /// <summary>
+        /// Ask a question, and read its answer. The question starts a line of the log, ended by the answer, or by
+        /// nothing when the read gives none. A question asked while another one waits for its answer is asked after
+        /// it.
+        /// </summary>
+        /// <param name="question">The question</param>
+        /// <param name="readAnswer">Reads the answer, waiting for it, given the prefix scope of the
+        /// question</param>
+        /// <param name="getShownAnswer">Gets the answer as the log shows it</param>
+        /// <param name="cancellationToken">Stops the wait for the question asked before</param>
+        private TAnswer AskQuestion<TAnswer>(
+            string question,
+            Func<PrefixScope?, TAnswer> readAnswer,
+            Func<TAnswer, string?> getShownAnswer,
             CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(question);
@@ -626,61 +728,73 @@ namespace Etherna.CliHelper.Services
                 }
                 cancellationToken.ThrowIfCancellationRequested();
 
+                askedQuestion = scope?.Text + question + " ";
+                if (options.IsTimeStampAdded)
+                    askedQuestion = AddTimeStamp(askedQuestion);
+
+                //the question starts a line: it ends the line its task left open
                 if (isAreaShown)
                 {
                     ClearArea();
-
-                    //the question starts a line: it ends the line its task left open
                     var areaLine = areaLines.Find(l => l.Scope == scope);
                     if (areaLine is { IsProgress: false })
                     {
                         WriteLogLine(areaLine.Text);
                         areaLines.Remove(areaLine);
                     }
-
-                    askedQuestion = scope?.Text + question + " ";
-                    if (options.IsTimeStampAdded)
-                        askedQuestion = AddTimeStamp(askedQuestion);
                     DrawArea();
                 }
                 else
-                    WriteOnStreamDirectly(scope, options.IsLogOnStandardError, question + " ", null, null, false, false);
+                {
+                    ref var isLineOpen = ref options.IsLogOnStandardError ? ref isErrorLineOpen : ref isOutputLineOpen;
+                    if (isLineOpen)
+                    {
+                        GetWriter(options.IsLogOnStandardError).WriteLine();
+                        isLineOpen = false;
+                    }
+                    WriteQuestionDirectly(scope, askedQuestion);
+                }
 
                 isQuestionAsked = true;
             }
 
-            ConsoleKeyInfo? answer = null;
+            string? shownAnswer = null;
             try
             {
-                answer = ReadKey(isInputRedirected, isKeyAvailable, readKey, cancellationToken);
-                return answer.Value;
+                var answer = readAnswer(scope);
+                shownAnswer = getShownAnswer(answer);
+                return answer;
             }
             finally
             {
                 lock (writeLock)
                 {
-                    //the answer ends the line of the question, also with no key to show
-                    var shownAnswer = answer is { KeyChar: var keyChar } && !char.IsControl(keyChar)
-                        ? new string(keyChar, 1)
-                        : null;
                     if (isAreaShown)
                     {
                         ClearArea();
                         WriteLogLine(askedQuestion + shownAnswer);
-                        askedQuestion = null;
-                        DrawArea();
                     }
                     else
+                    {
+                        //a text shown while it was typed is written again, whole
+                        if (drawnQuestionLength > 0)
+                        {
+                            var line = askedQuestion + shownAnswer;
+                            WriteQuestionDirectly(scope, "\r" + line.PadRight(drawnQuestionLength));
+                            shownAnswer = null;
+                        }
                         WriteOnStreamDirectly(scope, options.IsLogOnStandardError, shownAnswer, false, null, true, false);
+                    }
 
+                    askedQuestion = null;
+                    askedQuestionText = ("", 0);
+                    drawnQuestionLength = 0;
                     isQuestionAsked = false;
+                    DrawArea();
                     Monitor.PulseAll(writeLock);
                 }
             }
         }
-
-        private static string AddTimeStamp(string? value) =>
-            string.Create(CultureInfo.InvariantCulture, $"[{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss.fff}] {value}");
 
         /// <summary>
         /// Clear the area from the terminal, leaving the cursor at the start of its first row, where the next line
@@ -767,8 +881,9 @@ namespace Etherna.CliHelper.Services
         /// <summary>
         /// Draw the area at the bottom of the terminal, when it has lines and it isn't drawn: the tasks in the order
         /// they came, as many as the height of the terminal leaves after a row for the log, a line telling how many
-        /// are left out, and the question last. The cursor stays at the end of the last line, after the question.
-        /// A line left open on the terminal is ended first. Called holding the write lock.
+        /// are left out, and the question last. The cursor stays at the end of the last line, after the question, or
+        /// where the user is editing the text answering it. A line left open on the terminal is ended first. Called
+        /// holding the write lock.
         /// </summary>
         private void DrawArea()
         {
@@ -788,14 +903,18 @@ namespace Etherna.CliHelper.Services
                     string.Create(CultureInfo.InvariantCulture, $"...and {lines.Count - shownLineCount} more")
                 ];
             }
-            if (askedQuestion is not null)
-                lines.Add(askedQuestion);
-            if (lines.Count == 0)
+            if (lines.Count + questionLineCount == 0)
                 return;
 
             EndOpenLines();
             var writer = GetWriter(options.IsLogOnStandardError);
             var width = getWindowWidth();
+            string? questionToCursor = null;
+            if (askedQuestion is not null)
+            {
+                (var question, questionToCursor) = GetShownQuestion(width);
+                lines.Add(question);
+            }
             for (var i = 0; i < lines.Count; i++)
             {
                 if (i > 0)
@@ -804,6 +923,8 @@ namespace Etherna.CliHelper.Services
                 writer.Write(shownLine);
                 drawnAreaLengths.Add(length);
             }
+            if (questionToCursor is not null)
+                writer.Write("\r" + questionToCursor);
             drawnAreaWidth = width;
         }
 
@@ -891,6 +1012,33 @@ namespace Etherna.CliHelper.Services
             }
         }
 
+        /// <summary>
+        /// Get the question with the text typed after it, as the width of the terminal shows it: a text longer than
+        /// the terminal scrolls the line, so that the cursor stays in view.
+        /// </summary>
+        /// <param name="width">The width of the terminal, 0 when it isn't known</param>
+        /// <returns>The line shown, and its part before the cursor, null with the cursor at its end</returns>
+        private (string Line, string? LineToCursor) GetShownQuestion(int width)
+        {
+            var (text, textCursorIndex) = askedQuestionText;
+            var line = askedQuestion + text;
+            var cursorIndex = line.Length - text.Length + textCursorIndex;
+
+            var start = width > 1 && text.Length > 0 ? Math.Max(0, cursorIndex - (width - 1)) : 0;
+            if (start > 0 && char.IsLowSurrogate(line[start]))
+                start++;
+
+            return (
+                CutToWidth(line[start..], width).Line,
+                cursorIndex < line.Length ? line[start..cursorIndex] : null);
+        }
+
+        /// <summary>
+        /// Get a text as the log shows it on a line: a control character, like a tab, is shown as a space.
+        /// </summary>
+        private static string GetShownText(string text) =>
+            string.Concat(text.Select(c => char.IsControl(c) ? ' ' : c));
+
         private static int GetSquaredDistance(Color color, Color otherColor) =>
             (color.R - otherColor.R) * (color.R - otherColor.R) +
             (color.G - otherColor.G) * (color.G - otherColor.G) +
@@ -946,6 +1094,27 @@ namespace Etherna.CliHelper.Services
             isAreaShown &&
             isOnStandardError == options.IsLogOnStandardError &&
             (areaLines.Count > 0 || askedQuestion is not null);
+
+        /// <summary>
+        /// Draw the question again, with the text the user is typing. A terminal with no area has its line
+        /// rewritten in place, as a progress does, and a redirected log takes the text only once it is the answer.
+        /// Called holding the write lock.
+        /// </summary>
+        /// <param name="scope">The prefix scope of the question</param>
+        private void RedrawQuestion(PrefixScope? scope)
+        {
+            if (isAreaShown)
+            {
+                ClearArea();
+                DrawArea();
+            }
+            else if (!isLogRedirected)
+            {
+                var (line, lineToCursor) = GetShownQuestion(getWindowWidth());
+                WriteQuestionDirectly(scope, "\r" + line.PadRight(drawnQuestionLength) + "\r" + (lineToCursor ?? line));
+                drawnQuestionLength = line.Length;
+            }
+        }
 
         /// <summary>
         /// Write a value of the log through the area: its complete lines go in the log, above the area, and what
@@ -1184,6 +1353,26 @@ namespace Etherna.CliHelper.Services
             areaLine.Text = value;
 
             DrawArea();
+        }
+
+        /// <summary>
+        /// Write the question directly on the stream of the log, leaving its line open. Called holding the write
+        /// lock.
+        /// </summary>
+        /// <param name="scope">The prefix scope of the question</param>
+        /// <param name="value">The question, with its time stamp and its prefix</param>
+        private void WriteQuestionDirectly(PrefixScope? scope, string value)
+        {
+            CloseProgress();
+
+            var writer = GetWriter(options.IsLogOnStandardError);
+            ref var isLineOpen = ref options.IsLogOnStandardError ? ref isErrorLineOpen : ref isOutputLineOpen;
+            ref var lineScope = ref options.IsLogOnStandardError ? ref errorLineScope : ref outputLineScope;
+            EndLineOfAnotherScope(writer, ref isLineOpen, lineScope, scope);
+
+            writer.Write(value);
+            isLineOpen = true;
+            lineScope = scope;
         }
     }
 }
