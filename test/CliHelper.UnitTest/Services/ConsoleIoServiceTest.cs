@@ -337,6 +337,37 @@ namespace Etherna.CliHelper.Services
             Assert.Equal(expected, isVirtualTerminal);
         }
 
+        // The text answering a question is not shown after the next one.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReadKeyAsksAQuestionAfterOneAnsweredWithALine(bool isAreaShown)
+        {
+            // Setup.
+            var ioService = isAreaShown ?
+                CreateAreaIoService(new(), () => 80) :
+                CreateIoService(new(), false, () => 80);
+            var keys = CreateKeys("My title\ry");
+            ioService.ReadLine("Title?", false, () => false, keys.Dequeue, () => "input", CancellationToken.None);
+            var screenWhileAsked = Array.Empty<string>();
+
+            // Action.
+            ioService.ReadKey(
+                "Sure?",
+                false,
+                () => true,
+                () =>
+                {
+                    screenWhileAsked = RenderScreen(output.ToString()).Rows;
+                    return keys.Dequeue();
+                },
+                CancellationToken.None);
+
+            // Assert.
+            Assert.Equal(["Title? My title", "Sure? "], screenWhileAsked);
+            Assert.Equal(["Title? My title", "Sure? y", ""], RenderScreen(output.ToString()).Rows);
+        }
+
         // The first question waits for its answer while the second one is asked.
         [Fact]
         public async Task ReadKeyAsksAQuestionAfterTheOneWaitingForItsAnswer()
@@ -529,6 +560,257 @@ namespace Etherna.CliHelper.Services
                 },
                 cancellation.Token));
             Assert.False(isKeyRead);
+        }
+
+        // With the log redirected, from a terminal and from a redirected input: the question is a line of the log,
+        // stamped and prefixed, and an input that has ended gives no answer to show.
+        [Theory]
+        [InlineData(false, false, "My title")]
+        [InlineData(true, false, "My title")]
+        [InlineData(false, true, "My title")]
+        [InlineData(false, true, null)]
+        public void ReadLineAsksTheQuestionOnALineEndedByTheAnswer(
+            bool isLogOnStandardError,
+            bool isInputRedirected,
+            string? answer)
+        {
+            // Setup.
+            var ioService = CreateIoService(
+                new() { IsLogOnStandardError = isLogOnStandardError, IsTimeStampAdded = true },
+                true,
+                () => throw new InvalidOperationException("width read"));
+            var keys = CreateKeys(answer + "\r");
+
+            // Action.
+            string? line;
+            using (ioService.BeginPrefix("video #3"))
+                line = ioService.ReadLine("Title?", isInputRedirected, () => false, keys.Dequeue, () => answer, CancellationToken.None);
+
+            // Assert.
+            Assert.Equal(answer, line);
+            Assert.Equal(
+                "[ts] [video #3] Title? " + answer + Environment.NewLine,
+                TimeStampsRegex().Replace((isLogOnStandardError ? error : output).ToString(), "[ts] "));
+            Assert.Equal("", (isLogOnStandardError ? output : error).ToString());
+        }
+
+        // The read of a redirected input can't be stopped: the line it ends with is not lost.
+        [Fact]
+        public void ReadLineGivesTheLineACanceledQuestionWaitedForToTheNextOne()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), true, () => 80);
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            using var lineWritten = new ManualResetEventSlim();
+            var inputLines = new Queue<string?>(["first", "second"]);
+            string? ReadLine(CancellationToken cancellationToken) => ioService.ReadLine(
+                "Title?",
+                true,
+                () => throw new InvalidOperationException("polled"),
+                () => throw new InvalidOperationException("key read"),
+                () =>
+                {
+                    lineWritten.Wait(TimeSpan.FromSeconds(10));
+                    return inputLines.Dequeue();
+                },
+                cancellationToken);
+
+            // Action.
+            Assert.Throws<OperationCanceledException>(() => ReadLine(cancellation.Token));
+            var isLineWrittenWhenCanceled = lineWritten.IsSet;
+            lineWritten.Set();
+            var lines = (ReadLine(CancellationToken.None), ReadLine(CancellationToken.None));
+
+            // Assert.
+            Assert.False(isLineWrittenWhenCanceled);
+            Assert.Equal(("first", "second"), lines);
+        }
+
+        // The text typed after the question goes on being edited, the cursor where the user moved it, while the log
+        // of the other tasks goes on above.
+        [Fact]
+        public void ReadLineKeepsTheTextUnderTheTasksWhileTheLogGoesOn()
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var askingTask = BeginTask(ioService, "video #3").Context;
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            RunIn(encodeTask, () => ioService.WriteProgress("10%"));
+            var keys = CreateKeys("ac", ConsoleKey.LeftArrow, "b\r");
+            (string[] Rows, int CursorRow, int CursorColumn) screenWhileEdited = ([], 0, 0);
+            string? line = null;
+
+            // Action.
+            RunIn(askingTask, () => line = ioService.ReadLine(
+                "Title?",
+                false,
+                () => false,
+                () =>
+                {
+                    if (keys.Count == 2)
+                    {
+                        RunIn(encodeTask, () => ioService.WriteLine("Encoded"));
+                        screenWhileEdited = RenderScreen(output.ToString());
+                    }
+                    return keys.Dequeue();
+                },
+                () => throw new InvalidOperationException("input read"),
+                CancellationToken.None));
+
+            // Assert.
+            Assert.Equal("abc", line);
+            Assert.Equal(["[encode #4] 10%", "[encode #4] Encoded", "[video #3] Title? ac"], screenWhileEdited.Rows);
+            Assert.Equal((2, "[video #3] Title? a".Length), (screenWhileEdited.CursorRow, screenWhileEdited.CursorColumn));
+            Assert.Equal(
+                ["[encode #4] 10%", "[encode #4] Encoded", "[video #3] Title? abc", ""],
+                RenderScreen(output.ToString()).Rows);
+        }
+
+        [Theory]
+        [InlineData("\u0004", null)]
+        [InlineData("ab\u0004", "ab")]
+        public void ReadLineReturnsNullWhenTheInputEndsWithNoText(string typedKeys, string? expectedLine)
+        {
+            // Setup.
+            var ioService = CreateAreaIoService(new(), () => 80);
+            var keys = CreateKeys(typedKeys);
+
+            // Action.
+            var line = ioService.ReadLine("Title?", false, () => false, keys.Dequeue, () => "input", CancellationToken.None);
+
+            // Assert.
+            Assert.Equal(expectedLine, line);
+            Assert.Equal(["Title? " + expectedLine, ""], RenderScreen(output.ToString()).Rows);
+        }
+
+        // On a terminal with no area, the question starts a line, which the text typed rewrites. The line of
+        // another task ends it, and the next key draws it again, under the line that task left open.
+        [Fact]
+        public void ReadLineRewritesTheTextOnATerminalWithNoArea()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), false, () => 80);
+            var encodeTask = BeginTask(ioService, "encode #4").Context;
+            ioService.Write("Waiting...");
+            var keys = CreateKeys("abc", ConsoleKey.Backspace, ConsoleKey.LeftArrow, "d", ConsoleKey.Backspace, "\r");
+            var screensBeforeKeys = new List<(string[] Rows, int CursorRow, int CursorColumn)>();
+
+            // Action.
+            var line = ioService.ReadLine(
+                "Title?",
+                false,
+                () => false,
+                () =>
+                {
+                    screensBeforeKeys.Add(RenderScreen(output.ToString()));
+                    if (keys.Count == 3)
+                        RunIn(encodeTask, () => ioService.Write("Encoding..."));
+                    return keys.Dequeue();
+                },
+                () => throw new InvalidOperationException("input read"),
+                CancellationToken.None);
+
+            // Assert.
+            Assert.Equal("ab", line);
+            Assert.Equal(["Waiting...", "Title? "], screensBeforeKeys[0].Rows);
+            Assert.Equal(["Waiting...", "Title? ab "], screensBeforeKeys[5].Rows); //a space covers the character removed
+            Assert.Equal((1, "Title? a".Length), (screensBeforeKeys[5].CursorRow, screensBeforeKeys[5].CursorColumn));
+            Assert.Equal(
+                ["Waiting...", "Title? ab ", "[encode #4] Encoding...", "Title? ab ", ""],
+                RenderScreen(output.ToString()).Rows);
+        }
+
+        // A terminal of 12 columns shows 11 of them up to the cursor, not starting in the middle of an emoji, and
+        // the log takes the whole line.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReadLineScrollsATextLongerThanTheTerminal(bool isAreaShown)
+        {
+            // Setup.
+            var ioService = isAreaShown ?
+                CreateAreaIoService(new(), () => 12) :
+                CreateIoService(new(), false, () => 12);
+            var keys = CreateKeys("\ud83d\ude000123456789", ConsoleKey.Home, "\r");
+            var screensBeforeKeys = new List<(string[] Rows, int CursorRow, int CursorColumn)>();
+
+            // Action.
+            ioService.ReadLine(
+                "Title?",
+                false,
+                () => false,
+                () =>
+                {
+                    screensBeforeKeys.Add(RenderScreen(output.ToString()));
+                    return keys.Dequeue();
+                },
+                () => throw new InvalidOperationException("input read"),
+                CancellationToken.None);
+
+            // Assert.
+            Assert.Equal("0123456789", screensBeforeKeys[^2].Rows[0].TrimEnd());
+            Assert.Equal(10, screensBeforeKeys[^2].CursorColumn);
+            Assert.Equal(["Title? \ud83d\ude0001"], screensBeforeKeys[^1].Rows);
+            Assert.Equal("Title? ".Length, screensBeforeKeys[^1].CursorColumn);
+            Assert.Equal(["Title? \ud83d\ude000123456789", ""], RenderScreen(output.ToString()).Rows);
+        }
+
+        // The keys already waiting are read together, up to the end of the line, and the next ones are left for the
+        // next question.
+        [Fact]
+        public void ReadLineShowsAPastedTextAtOnce()
+        {
+            // Setup.
+            var ioService = CreateIoService(new(), false, () => 80);
+            var keys = CreateKeys("a\tb\rcd");
+
+            // Action.
+            var line = ioService.ReadLine("Title?", false, () => keys.Count > 0, keys.Dequeue, () => "input", CancellationToken.None);
+
+            // Assert.
+            Assert.Equal("a\tb", line);
+            Assert.Equal(2, keys.Count);
+            Assert.Equal("Title? a b" + Environment.NewLine, output.ToString());
+        }
+
+        // The question stays in the log with no answer, the text typed so far left out.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ReadLineThrowsWhenTheTokenIsCanceledWhileTheTextIsTyped(bool isAreaShown)
+        {
+            // Setup.
+            var ioService = isAreaShown ?
+                CreateAreaIoService(new(), () => 80) :
+                CreateIoService(new(), false, () => 80);
+            using var cancellation = new CancellationTokenSource();
+            var keys = CreateKeys("ab");
+            var screenWhenCanceled = Array.Empty<string>();
+            var polls = 0;
+
+            // Action.
+            //a key is there every other poll, so each one is shown before the next
+            Assert.Throws<OperationCanceledException>(() => ioService.ReadLine(
+                "Title?",
+                false,
+                () =>
+                {
+                    if (keys.Count > 0)
+                        return polls++ % 2 == 0;
+                    if (polls++ == 4)
+                    {
+                        screenWhenCanceled = RenderScreen(output.ToString()).Rows;
+                        cancellation.Cancel();
+                    }
+                    return false;
+                },
+                keys.Dequeue,
+                () => throw new InvalidOperationException("input read"),
+                cancellation.Token));
+
+            // Assert.
+            Assert.Equal(["Title? ab"], screenWhenCanceled);
+            Assert.Equal(["Title?", ""], RenderScreen(output.ToString()).Rows.Select(r => r.TrimEnd()));
         }
 
         [Fact]
@@ -1128,6 +1410,12 @@ namespace Etherna.CliHelper.Services
         // redirected.
         private static ConsoleIoService CreateIoService(IoServiceOptions options, bool isRedirected, Func<int> getWindowWidth) =>
             new(options, isRedirected, isRedirected, ConsoleColorDepth.None, ConsoleColorDepth.None, false, getWindowWidth, () => 24);
+
+        // The keys typing some texts, between the ones editing them.
+        private static Queue<ConsoleKeyInfo> CreateKeys(params object[] textsAndKeys) =>
+            new(textsAndKeys.SelectMany(t => t is string text ?
+                text.Select(c => new ConsoleKeyInfo(c, c == '\r' ? ConsoleKey.Enter : ConsoleKey.None, false, false, false)) :
+                [new ConsoleKeyInfo('\0', (ConsoleKey)t, false, false, false)]));
 
         // The rows a terminal shows for what it was written, and where its cursor is: the line feed returns the
         // carriage, as a terminal does by default, and the colors are ignored.

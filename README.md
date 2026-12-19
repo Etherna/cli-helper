@@ -415,8 +415,8 @@ var cacheDirectory = PathResolver.Resolve(
 ```
 
 For a user whose home is `/home/ada`, the default gives `/home/ada/.cache/tool`, and an empty value is
-reported as `'' is not a valid path.`. A path asked to the user with `IoService.ReadLine()` is resolved the
-same way.
+reported as `'' is not a valid path.`. A path asked to the user with
+`IoService.ReadLine(question, cancellationToken)` is resolved the same way.
 
 Don't use it as the conversion of an option or of an argument. A shell leaves the tilde in a quoted path
 (`"~/notes.txt"`) and in a word that doesn't start with it (`--output=~/notes.txt`), and `ls`, `cp` and
@@ -433,11 +433,11 @@ takes the cancellation token of the run: the application owns its source, and de
 here the first Ctrl+C, while a second one ends the process. The key is taken from the `CancelKeyPress` of
 the io service, which `ConsoleIoService` raises for the Ctrl+C of the console, so a test of the program
 can press it on its own io service. A command stopped by it ends the run with an
-`OperationCanceledException`. A command asking the user for a key hands the token to
-`IoService.ReadKey(question, cancellationToken)`, so the first Ctrl+C stops the question too, instead of
-leaving it waiting until the second one ends the process: `ConsoleIoService` waits for the key polling the
-console. A
-line asked with `IoService.ReadLine()` is read until Enter: `Console.ReadLine` can't be stopped.
+`OperationCanceledException`. A command asking the user a question hands the token to
+`IoService.ReadKey(question, cancellationToken)`, for a key, or to
+`IoService.ReadLine(question, cancellationToken)`, for a line of text, so the first Ctrl+C stops the
+question too, instead of leaving it waiting until the second one ends the process: `ConsoleIoService` waits
+for the keys polling the console.
 
 The program creates the io service, since it writes its own errors too, also when there is no container
 yet: the container gives that instance to the commands and the services, so a line written by one ends the
@@ -694,6 +694,13 @@ answer, and then goes in the log with the key; elsewhere it is a line of the log
 question asked while another one waits is asked after it, and a question canceled by its token ends with no
 answer. The key is read without the echo of the console, which would go on the standard output also with
 the log on the standard error.
+
+`ReadLine(question, cancellationToken)` asks for a line of text the same way, like a title or a path, and
+returns null when the input has ended. The text is shown after the question while it is typed, and edited
+with the arrows, Home, End, Backspace and Delete, up to Enter: a text longer than the terminal scrolls its
+line, and goes in the log whole. With the log redirected, the text isn't shown while it is typed, only
+written in the log with its question. On a redirected input the answer is its next line, so a script can
+give the answers: `printf 'My title\nMy description\n' | tool publish`.
 
 ```csharp
 using Etherna.CliHelper.Services;
