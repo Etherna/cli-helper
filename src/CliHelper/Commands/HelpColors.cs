@@ -17,17 +17,22 @@ using System.Drawing;
 namespace Etherna.CliHelper.Commands
 {
     /// <summary>
-    /// The colors of the help: the section headers, and the names the user types. The rest of the help is in the
-    /// color of the terminal. A property left out keeps its default color, and a null one writes its text in the
-    /// color of the terminal. The io service shows the colors only where the output does, see
+    /// The colors of the help: its title, the section headers, and the names the user types. The rest of the help
+    /// is in the color of the terminal. A property left out keeps its default color, and a null one writes its
+    /// text in the color of the terminal. The io service shows the colors only where the output does, see
     /// <see cref="Services.ConsoleIoService"/>.
     /// </summary>
     public sealed class HelpColors
     {
+        // Fields.
+        private readonly Color? _title;
+        private readonly bool isTitleSet;
+
         // Properties.
         /// <summary>
-        /// The colors of the library: the headers the Etherna cyan, and the names amber, of a luminance that reads
-        /// on a light background and on a dark one, and of a hue far from the cyan, also for a color blind user.
+        /// The colors of the library: the title and the headers the Etherna cyan, and the names amber, of a
+        /// luminance that reads on a light background and on a dark one, and of a hue far from the cyan, also for
+        /// a color blind user.
         /// </summary>
         public static HelpColors Default { get; } = new();
         /// <summary>
@@ -36,13 +41,26 @@ namespace Etherna.CliHelper.Commands
         /// </summary>
         public Color? Header { get; init; } = Color.FromArgb(0x00, 0xAA, 0xBE);
         /// <summary>
-        /// The color of the names the user types: the commands path heading the help, the sub commands, the
-        /// aliases and the options. Amber #B87014 by default.
+        /// The color of the names the user types: the sub commands, the aliases and the options. Amber #B87014
+        /// by default.
         /// </summary>
         public Color? Name { get; init; } = Color.FromArgb(0xB8, 0x70, 0x14);
         /// <summary>
         /// No color: the whole help in the color of the terminal.
         /// </summary>
         public static HelpColors None { get; } = new() { Header = null, Name = null };
+        /// <summary>
+        /// The color of the title of the help, the commands path heading it, like <c>tool greet</c>. The color
+        /// of <see cref="Header"/> by default, whatever that one is set to.
+        /// </summary>
+        public Color? Title
+        {
+            get => isTitleSet ? _title : Header;
+            init
+            {
+                _title = value;
+                isTitleSet = true;
+            }
+        }
     }
 }
