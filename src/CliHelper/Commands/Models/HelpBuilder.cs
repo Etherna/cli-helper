@@ -20,9 +20,9 @@ using System.Linq;
 namespace Etherna.CliHelper.Commands.Models
 {
     /// <summary>
-    /// Builds the help of a command, knowing what each piece of its text is: a section header, a name the user
-    /// types, or plain text. The help is written in the <see cref="HelpColors"/> of the command manager, which
-    /// color the headers and the names.
+    /// Builds the help of a command, knowing what each piece of its text is: its title, a section header, a name
+    /// the user types, or plain text. The help is written in the <see cref="HelpColors"/> of the command manager,
+    /// which color the title, the headers and the names.
     /// </summary>
     public sealed class HelpBuilder
     {
@@ -31,7 +31,8 @@ namespace Etherna.CliHelper.Commands.Models
         {
             Header,
             Name,
-            Plain
+            Plain,
+            Title
         }
 
         // Fields.
@@ -92,8 +93,17 @@ namespace Etherna.CliHelper.Commands.Models
 
         // Helpers.
         /// <summary>
+        /// Append the title of the help, the commands path heading it, in the title color.
+        /// </summary>
+        internal HelpBuilder AppendTitle(string value)
+        {
+            parts.Add((value, TextKind.Title));
+            return this;
+        }
+
+        /// <summary>
         /// Write the help on an io service as data of the program, the output asked with <c>--help</c>, coloring
-        /// the headers and the names. The data are never stamped.
+        /// the title, the headers and the names. The data are never stamped.
         /// </summary>
         internal void WriteTo(IIoService ioService, HelpColors colors)
         {
@@ -103,6 +113,7 @@ namespace Etherna.CliHelper.Commands.Models
                 {
                     TextKind.Header => colors.Header,
                     TextKind.Name => colors.Name,
+                    TextKind.Title => colors.Title,
                     _ => null
                 };
 

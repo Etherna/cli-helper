@@ -634,7 +634,7 @@ namespace Etherna.CliHelper.Commands.Models
             var name = HelpColors.Default.Name!.Value;
             (string?, System.Drawing.Color)[] expectedColoredWrites =
             [
-                ("root put", name),
+                ("root put", header),
                 ("Usage:", header),
                 ("Arguments:", header),
                 ("Options:", header),

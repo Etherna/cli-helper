@@ -31,7 +31,7 @@ namespace Etherna.CliHelper.Commands
         /// arguments, its options and the ones of its ancestors, their requirements, and its details.
         /// </summary>
         /// <param name="commandMap">The map of the command</param>
-        /// <returns>The help, with its headers and names to color</returns>
+        /// <returns>The help, with its title, headers and names to color</returns>
         /// <exception cref="InvalidOperationException">The command, or one of its ancestors, declares an option
         /// or an argument returning a new instance on every read or in an unknown order, or has a requirement
         /// referencing an option or an argument not its own, or the command defines an argument name twice, a
@@ -40,8 +40,8 @@ namespace Etherna.CliHelper.Commands
         {
             var help = new HelpBuilder();
 
-            // Add name and description.
-            help.AppendName(commandMap.PathNames).AppendLine();
+            // Add title and description.
+            help.AppendTitle(commandMap.PathNames).AppendLine();
             help.AppendLine(commandMap.Description);
             help.AppendLine();
 

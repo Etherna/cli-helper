@@ -358,13 +358,13 @@ namespace Etherna.CliHelper.Commands.Models
             { ["resource", "fund", "-p", "RES_ID", "-h"], FundHelp } //among the command args
         };
 
-        // The headers and the names the user types are colored, the rest of the help is not.
-        public static TheoryData<HelpColors, (string?, Color)[]> HelpColorsAndColoredWrites => new()
+        // The title, the headers and the names the user types are colored, the rest of the help is not.
+        public static TheoryData<HelpColors, (string?, Color)[]> HelpColorsAndColoredWrites
         {
+            get
             {
-                new HelpColors { Header = Color.Orange, Name = Color.Teal },
+                (string?, Color)[] headersAndNames =
                 [
-                    ("root resource", Color.Teal),
                     ("Usage:", Color.Orange),
                     ("Aliases:", Color.Orange),
                     ("res", Color.Teal),
@@ -380,10 +380,26 @@ namespace Etherna.CliHelper.Commands.Models
                     ("--ignore-update", Color.Teal),
                     ("--retries", Color.Teal),
                     ("Option requirements:", Color.Orange)
-                ]
-            },
-            { HelpColors.None, [] }
-        };
+                ];
+
+                return new()
+                {
+                    {
+                        new HelpColors { Header = Color.Orange, Name = Color.Teal }, //the title follows the headers
+                        [("root resource", Color.Orange), .. headersAndNames]
+                    },
+                    {
+                        new HelpColors { Header = Color.Orange, Name = Color.Teal, Title = Color.Purple },
+                        [("root resource", Color.Purple), .. headersAndNames]
+                    },
+                    {
+                        new HelpColors { Header = Color.Orange, Name = Color.Teal, Title = null },
+                        headersAndNames
+                    },
+                    { HelpColors.None, [] }
+                };
+            }
+        }
 
         public static TheoryData<string[]> PathOptionsArgs => new()
         {

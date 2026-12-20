@@ -73,7 +73,7 @@ tools, like the [Etherna Gateway CLI](https://github.com/Etherna/etherna-gateway
   arguments, the options (own and of the ancestors) and the requirements of a command, with no
   hand-written usage or option list, and no command created to print it. What the one line description
   can't hold, like notes or examples, goes in the details of the command, shown in its help alone.
-- **Colored help** — the section headers and the names the user types are colored, in colors the
+- **Colored help** — the title, the section headers and the names the user types are colored, in colors the
   application can change or turn off. They are written as the terminal can show them, and not at all on a
   redirected output or with `NO_COLOR` set.
 - **Console I/O behind `IIoService`** — commands read and write through an abstraction, implemented on
@@ -543,12 +543,13 @@ tool clock: 'tomorrow' is not a valid command.
 
 ### Colors of the help
 
-The help colors its section headers, like `Usage:` and `Options:`, in the Etherna cyan `#00AABE`, and
-the names the user types, the commands path heading it, the sub commands, the aliases and the options, in
-amber `#B87014`. The rest is in the color of the terminal. The amber reads on a light terminal and on a dark
-one, and stays apart from the cyan also for a color blind user and on a terminal of 16 colors. `AddCliHelper`
-takes other colors: a property left out keeps its default color, a null one leaves its text in the color of
-the terminal, and `HelpColors.None` colors nothing.
+The help colors its title, the commands path heading it, and its section headers, like `Usage:` and
+`Options:`, in the Etherna cyan `#00AABE`, and the names the user types, the sub commands, the aliases and
+the options, in amber `#B87014`. The rest is in the color of the terminal. The amber reads on a light
+terminal and on a dark one, and stays apart from the cyan also for a color blind user and on a terminal of
+16 colors. `AddCliHelper` takes other colors: a property left out keeps its default color, a null one leaves
+its text in the color of the terminal, and `HelpColors.None` colors nothing. The title follows the color of
+the headers, the one given to `Header` too, until `Title` gives it a color of its own.
 
 ```csharp
 using Etherna.CliHelper;
